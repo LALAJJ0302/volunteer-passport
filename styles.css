@@ -206,55 +206,40 @@ body { background: var(--sidebar); }
 .switcher button[aria-pressed="true"] { background: var(--teal); color: var(--ink); }
 :focus-visible { outline-color: var(--accent); }
 .passport-arcade {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(.85rem, 3vw, 2rem);
   margin-bottom: 1.5rem;
-  padding: clamp(.9rem, 3vw, 1.85rem);
+  padding: clamp(.8rem, 2vw, 1.4rem);
   color: white;
   background: var(--accent);
   border: 2px solid var(--ink);
   box-shadow: 5px 5px 0 var(--ink);
 }
 .passport-arcade h2 {
-  margin: 0 0 1rem;
+  margin: 0;
   color: var(--yellow);
-  font: 700 clamp(1.5rem, 4vw, 2.9rem)/1 Oswald, Impact, sans-serif;
+  font: 700 clamp(1.35rem, 4vw, 2.85rem)/1.05 Oswald, Impact, sans-serif;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
-.arcade-content { display: grid; grid-template-columns: 1.2fr .9fr 1fr; gap: clamp(.7rem, 2vw, 1.35rem); align-items: stretch; }
-.crew-roster { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .3rem; }
-.crew-member {
-  display: grid; gap: .22rem; justify-items: center; align-content: center;
-  min-width: 0; padding: .3rem .12rem; border: 2px solid #17195b;
-  background: #d8ddff; color: #1b205f; font-weight: 700; font-size: .68rem;
-}
-.crew-member[aria-pressed="true"] { background: var(--teal); border-color: var(--ink); box-shadow: inset 0 0 0 2px white; }
-.crew-member:focus-visible { outline-color: white; }
+.passport-arcade h2:focus-visible { outline-color: white; }
 .pixel-avatar {
   display: grid;
-  width: min(100%, var(--avatar-width, 29px));
+  width: clamp(43px, 7vw, 67px);
   aspect-ratio: 11 / 15;
   grid-template: repeat(15, 1fr) / repeat(11, 1fr);
 }
 .pixel-avatar i { background: var(--pixel); }
 .arcade-portrait {
-  display: grid; place-items: end center; padding: .8rem .4rem;
+  display: grid; place-items: center; padding: .45rem .65rem;
   border: 2px solid #797cf3;
-  background-color: #292ac1;
-  background-image: radial-gradient(#8689ff 1px, transparent 1px);
-  background-size: 8px 8px;
-  --avatar-width: 125px;
+  background: radial-gradient(#8689ff 1px, transparent 1px) 0 0 / 8px 8px, #292ac1;
 }
-.arcade-stats { padding: .85rem; align-self: center; border: 2px solid var(--teal); background: #1b1c70; }
-.arcade-stats h3 { margin: 0; font: 600 clamp(1.05rem, 3vw, 1.6rem)/1.1 Oswald, Impact, sans-serif; text-transform: uppercase; }
-.arcade-stats p { margin: .4rem 0; color: #d7d8ff; font-size: .8rem; }
-.arcade-stats dl { margin: .6rem 0 0; font-size: .78rem; }
-.arcade-stats dl div { display: flex; justify-content: space-between; gap: .35rem; padding-block: .25rem; }
-.arcade-stats dd { margin: 0; color: var(--yellow); font-weight: 700; }
+.arcade-stats p { margin: .4rem 0 0; color: #eeeeff; }
 .event-stamp { color: var(--accent-deep); font-size: .78rem; font-weight: 700; }
-@media (max-width: 600px) {
-  .arcade-content { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
-  .crew-roster { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); }
-  .arcade-portrait { --avatar-width: 69px; }
-}
+
 
 /* Arcade medal collection. */
 .awards-grid .badge {

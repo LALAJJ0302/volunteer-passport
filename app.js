@@ -564,7 +564,7 @@ document.addEventListener('click', click => {
       if (!Object.hasOwn(people, value)) return;
       personId = value;
       setView('passport');
-      workspace.querySelector('[data-action="profile-pick"][aria-pressed="true"]')?.focus({ preventScroll: true });
+      workspace.querySelector('#passport-name')?.focus();
       break;
     case 'scenario':
       if (!Object.hasOwn(events, value)) return;

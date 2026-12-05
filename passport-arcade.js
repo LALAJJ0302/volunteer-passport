@@ -26,20 +26,13 @@ function avatar(id) {
 }
 
 export function passportArcade(id, info, safe) {
-  return `<section class="passport-arcade" aria-labelledby="crew-title">
-    <h2 id="crew-title">Choose your volunteer</h2>
-    <div class="arcade-content">
-      <div class="crew-roster" aria-label="Demo volunteers">
-        ${Object.entries(people).map(([key, person]) => `<button type="button" class="crew-member" data-action="profile-pick" data-value="${key}" aria-pressed="${id === key}" aria-label="${safe(person.name)}">
-          ${avatar(key)}<span>${safe(person.name.split(' ')[0])}</span></button>`).join('')}
-      </div>
-      <div class="arcade-portrait">${avatar(id)}</div>
-      <div class="arcade-stats">
-        <h3>${safe(people[id].name)}</h3>
-        <p>${safe(info.records.length ? people[id].lead ? 'Check-in lead' : 'Returning volunteer' : 'Newcomer')}</p>
-        <dl><div><dt>Passport points</dt><dd>${info.score}</dd></div>
-        <div><dt>Verified shifts</dt><dd>${info.records.length}</dd></div></dl>
-      </div>
+  const person = people[id];
+  const status = info.records.length ? (person.lead ? 'Check-in lead' : 'Returning volunteer') : 'Newcomer';
+  return `<section class="passport-arcade" aria-labelledby="passport-name">
+    <div class="arcade-portrait">${avatar(id)}</div>
+    <div class="arcade-stats">
+      <h2 id="passport-name" tabindex="-1">${safe(person.name)}</h2>
+      <p>${status}</p>
     </div>
   </section>`;
 }
