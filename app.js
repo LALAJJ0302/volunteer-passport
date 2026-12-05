@@ -53,7 +53,7 @@ function readState() {
     imported.cancelled = Object.keys(previous.history ?? {}).filter(id => previous.history[id].status === 'cancelled');
     imported.applicants = Object.keys(people);
     for (const shift of Object.values(imported.assigned)) {
-      if (shift.status === 'completed') shift.reward = { hours: 2, onTime: false, mentored: false, feedback: false };
+      if (shift.status === 'completed') shift.reward = { hours: 2, onTime: false, attendanceKnown: false, mentored: false, feedback: false };
     }
     return fresh;
   } catch {
@@ -87,12 +87,23 @@ function credit(record) {
     (record.mentored ? scoreRules.mentoring : 0) + (record.feedback ? scoreRules.feedback : 0);
 }
 
+function reliability(records) {
+  const observed = records.filter(record => record.attendanceKnown !== false && typeof record.onTime === 'boolean');
+  const onTime = observed.filter(record => record.onTime).length;
+  const total = observed.length;
+  return { onTime, total, score: total ? Math.round(onTime / total * 100) : null };
+}
+
+function reliabilityLabel({ onTime, total, score }) {
+  return score === null ? 'No attendance record yet' : `${score}% on time · ${onTime}/${total} verified shifts`;
+}
+
 function profile(id) {
   const records = recordList(id);
   const score = records.reduce((total, record) => total + credit(record), 0);
   const tier = tierFor(score);
   const earned = awards.filter(award => award.tally(records) >= award.goal);
-  return { records, score, tier, earned, hours: records.reduce((total, record) => total + record.hours, 0),
+  return { records, score, tier, earned, reliability: reliability(records), hours: records.reduce((total, record) => total + record.hours, 0),
     skills: [...new Set(records.map(record => roles[record.role].skill))] };
 }
 
@@ -107,12 +118,13 @@ function eligible(id, role) {
   return true;
 }
 
+function byWaiting(a, b) {
+  return people[b].daysWaiting - people[a].daysWaiting || a.localeCompare(b);
+}
+
 function candidates(role, override = null) {
   return roster().applicants.filter(id => id !== override && !roster().cancelled.includes(id) &&
-    !shiftFor(id) && eligible(id, role))
-    .map(id => ({ id, score: profile(id).score }))
-    .sort((a, b) => b.score - a.score || people[b.id].daysWaiting - people[a.id].daysWaiting || a.id.localeCompare(b.id))
-    .map(item => item.id);
+    !shiftFor(id) && eligible(id, role)).sort(byWaiting);
 }
 
 function offer(role, preferred) {
@@ -120,8 +132,9 @@ function offer(role, preferred) {
   const available = candidates(role);
   const id = preferred || available[0];
   if (!available.includes(id)) return null;
-  const reason = role === 'lead' ? 'Verified lead experience' : role === 'buddy' ? 'Reserved newcomer place' :
-    preferred ? 'Organiser selected an eligible applicant' : 'Highest credit score, then longest waiting';
+  const roleReason = { lead: 'Verified lead experience', buddy: 'Reserved newcomer place', floor: 'Open to eligible volunteers' }[role];
+  const orderReason = id === available[0] ? 'Longest waiting of eligible applicants' : 'Organiser selected an eligible applicant';
+  const reason = roleReason + ' · ' + orderReason;
   roster().assigned[role] = { person: id, status: 'offered', reason };
   return id;
 }
@@ -306,7 +319,8 @@ function volunteerPage() {
   return `<div class="columns"><section class="card">${demoNote}${content}</section>
     <section class="card"><h2>How places are offered</h2><ol class="list">
     <li>An experienced volunteer leads check-in.</li><li>One check-in place is reserved for a newcomer.</li>
-    <li>Applicants for the open shift are ranked by Passport points, then by time spent waiting.</li></ol></section></div>
+    <li>Eligible applicants are offered each shift in waiting-time order.</li>
+    <li>Reliability shows verified on-time attendance. First-timers start with “No attendance record yet” and can apply for open shifts.</li></ol></section></div>
     <div class="actions">${button('view', 'Try Doors Open', 'mission', true)}</div>${eventDiscovery()}`;
 }
 
@@ -359,6 +373,9 @@ function passportPage() {
     <p class="muted">Create a snapshot of your completed roles, points and badges.</p>
     ${button('share', 'Create shareable Passport link', '', true)}<div id="share-output"></div></section>
     </div><div class="stack">
+    <section class="card"><h2>Reliability score</h2>
+    <p><strong>${safe(reliabilityLabel(info.reliability))}</strong></p>
+    <p class="muted">On-time arrivals divided by completed shifts with verified attendance. Released shifts and unaccepted offers are excluded.</p></section>
     <section class="card"><h2>Briefing game</h2>
     ${state.missionStamps?.[personId]?.rehearsal
       ? `<p><strong>Doors Open complete</strong> · ${state.missionStamps[personId].rehearsal.seconds}s · ${state.missionStamps[personId].rehearsal.mistakes} retries</p>`
@@ -416,7 +433,7 @@ function organiserPage() {
     const detail = shift ? `${people[shift.person].name} · ${safe(shift.reason || 'Shift offered')}` : 'Unfilled';
     let actions = '';
     if (!shift && remaining.length) {
-      const choices = remaining.map(id => [id, people[id].name + ' · ' + profile(id).score + ' points']);
+      const choices = remaining.map(id => [id, people[id].name + ' · ' + people[id].daysWaiting + ' days waiting']);
       actions = `<form class="actions inline-form" data-offer="${id}"><select name="applicant" aria-label="Eligible applicant for ${role.title}">${options(choices)}</select>
         <button class="btn secondary" type="submit">Offer shift</button></form>`;
     }
@@ -430,19 +447,21 @@ function organiserPage() {
     return `<div class="row"><div><h3>${role.title}</h3><small>${detail}</small></div>
       ${pill(shift ? statusLabels[shift.status] : 'Open', !shift || pendingStatuses.includes(shift.status))}${actions}</div>`;
   }).join('');
-  const pool = roster().applicants.slice().sort((a, b) => profile(b).score - profile(a).score || people[b].daysWaiting - people[a].daysWaiting);
+  const pool = roster().applicants.slice().sort(byWaiting);
   const applicantRows = pool.map(id => {
     const info = profile(id);
     const entry = shiftFor(id);
     const status = entry ? statusLabels[entry[1].status] : roster().cancelled.includes(id) ? 'Released' : 'Waiting';
-    return `<div class="row"><div><strong>${people[id].name}</strong><small>${info.records.length ? 'Returning' : 'Newcomer'} · ${info.score} points · ${people[id].daysWaiting} days waiting</small>
-      <small>${info.skills.join(' · ') || 'No verified skills yet'}</small></div>${pill(status, status === 'Waiting')}</div>`;
+    return `<div class="row"><div><strong>${people[id].name}</strong><small>${info.records.length ? 'Returning' : 'Newcomer'} · ${people[id].daysWaiting} days waiting</small>
+      <small>${safe(reliabilityLabel(info.reliability))}</small>
+      ${info.skills.length ? `<small>${safe(info.skills.join(' · '))}</small>` : ''}</div>${pill(status, status === 'Waiting')}</div>`;
   }).join('');
   return `<div class="columns"><section class="card"><div class="toolbar"><h2>Live shift coverage</h2>${pill('Check-in ' + count + '/2 confirmed', count < 2)}</div>
     <p class="muted">Coverage counts confirmed, checked-in and verified shifts. Late arrivals are flagged for follow-up.</p>
     ${Object.keys(roles).some(role => !roster().assigned[role] && candidates(role).length) ? button('initial-offers', 'Send suggested offers') : ''}
-    ${shiftRows}${assignments().some(([, shift]) => shift.passCode) ? '<div data-widget="scan"></div>' : ''}</section><div class="stack"><section class="card"><h2>Ranked applicants</h2>
-    <p class="muted">Ranked by verified Passport points. Lead experience and the newcomer reservation determine who is eligible for those roles.</p>
+    ${shiftRows}${assignments().some(([, shift]) => shift.passCode) ? '<div data-widget="scan"></div>' : ''}</section><div class="stack"><section class="card"><h2>Applicants by waiting time</h2>
+    <p class="muted">The lead requires experience, one check-in spot is reserved for newcomers, and floor support is open to everyone. Suggested offers use waiting time among eligible applicants.</p>
+    <p class="muted">Reliability reflects verified on-time arrivals. The fraction shows how much attendance history each score is based on.</p>
     ${applicantRows}</section></div></div>`;
 }
 
