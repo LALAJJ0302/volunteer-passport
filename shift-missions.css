@@ -97,7 +97,7 @@
 
 .doors-drill { display: grid; width: 100%; gap: .7rem; }
 .doors-drill > .btn { justify-self: start; }
-.doors-map, .doors-tasks { display: grid; gap: .4rem; }
+.doors-map { display: grid; gap: .4rem; }
 .doors-map {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   background: #23247c;
@@ -134,3 +134,25 @@
 }
 .mission-intro [id="doors-open-practice"] { margin-top: 1rem; max-width: 36rem; }
 .mission-intro > p:last-child { margin-bottom: 0; }
+
+.doors-progress {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .3rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.doors-progress li {
+  display: grid;
+  align-content: start;
+  padding: .4rem;
+  border: 1px solid var(--line);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.doors-progress small { margin-top: .2rem; }
+.doors-progress li[data-status="Current"] { border: 2px solid var(--accent); background: var(--accent-soft); }
+.doors-progress li[data-status="Cleared"] { background: var(--success-soft); color: var(--ink); }
+.doors-feedback:empty { display: none; }
+.doors-feedback[data-cleared="true"] { background: var(--success-soft); }
