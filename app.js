@@ -76,6 +76,7 @@ const shiftFor = id => assignments().find(([, shift]) => shift.person === id);
 const releasableStatuses = ['offered', 'briefing', 'confirmed', 'late', 'lateReply'];
 const pendingStatuses = ['offered', 'briefing', 'late', 'lateReply'];
 const coverageStatuses = ['confirmed', 'arrived', 'completed'];
+const noShowStatuses = ['confirmed', 'late'];
 
 function recordList(id) {
   const past = state.past.flatMap(item => item.records.filter(record => record.person === id)
@@ -105,10 +106,14 @@ function reliabilityTier(records) {
 
 function profile(id) {
   const records = recordList(id);
+  const noShows = Object.entries(state.rosters).flatMap(([key, item]) => {
+    const absence = item.noShows?.[id];
+    return absence ? [{ ...absence, eventName: events[key].title, onTime: false }] : [];
+  });
   const score = records.reduce((total, record) => total + credit(record), 0);
   const tier = tierFor(score);
   const earned = awards.filter(award => award.tally(records) >= award.goal);
-  return { records, score, tier, earned, reliability: reliabilityTier(records), hours: records.reduce((total, record) => total + record.hours, 0),
+  return { records, noShows, score, tier, earned, reliability: reliabilityTier([...records, ...noShows]), hours: records.reduce((total, record) => total + record.hours, 0),
     skills: [...new Set(records.map(record => roles[record.role].skill))] };
 }
 
@@ -171,12 +176,12 @@ function offer(role, preferred) {
   return id;
 }
 
-function releaseShift(role, shift) {
+function releaseShift(role, shift, outcome = 'Shift released.') {
   roster().cancelled.push(shift.person);
   delete roster().assigned[role];
   const replacement = offer(role);
-  announce(replacement ? people[replacement].name + ' was offered the released shift.' :
-    'Shift released. No eligible candidate is waiting.');
+  announce(outcome + (replacement ? ' ' + people[replacement].name + ' was offered the shift.' :
+    ' No eligible candidate is waiting.'));
 }
 
 function persist() {
@@ -404,6 +409,9 @@ function volunteerPage() {
       ${roleApplicationForm(personId, { editing: true })}`;
   }
   if (roster().cancelled.includes(personId)) content = '<h2>Shift released</h2><p>The place is available for the next eligible volunteer. Your existing points and badges stay with you.</p>';
+  if (roster().noShows?.[personId]) {
+    content = '<h2>No-show recorded</h2><p>The organiser marked your confirmed shift as missed. It counts towards your reliability tier.</p>';
+  }
   if (entry) {
     const [role, shift] = entry;
     content = roleCard(role, shift);
@@ -487,10 +495,13 @@ function passportPage() {
       <ul class="list">
         <li><strong>New</strong> · Your first verified attendance is still ahead.</li>
         <li><strong>Building a record</strong> · You have started recording attendance.</li>
-        <li><strong>Consistent</strong> · At least three completed shifts with verified attendance, and on time for at least two out of every three overall.</li>
+        <li><strong>Consistent</strong> · At least three recorded attendance outcomes, with on-time arrivals for at least two out of every three.</li>
       </ul>
-      <p class="muted">Released shifts and unaccepted offers are excluded. Offers follow role eligibility and waiting time.</p>
-    </details></section>
+      <p class="muted">Confirmed no-shows count towards reliability. Releases before attendance is recorded and unaccepted offers are excluded.</p>
+    </details>
+    ${info.noShows.length ? `<h3>Recorded no-shows</h3><ul class="list">${info.noShows.map(absence =>
+      `<li>${safe(absence.eventName)} · ${safe(roles[absence.role].title)}</li>`).join('')}</ul>` : ''}
+    </section>
     <section class="card"><h2>Briefing game</h2>
     ${latest ? `<p><strong>${attempts.length} practice ${attempts.length === 1 ? 'run' : 'runs'} completed</strong> · Latest: ${latest.seconds}s · ${latest.mistakes} retries</p>` : ''}
     ${state.missionStamps?.[personId]?.rehearsal
@@ -576,6 +587,8 @@ function organiserPage() {
       </div>`;
     }
     if (shift?.status === 'arrived') actions = verificationForm(id, shift);
+    if (noShowStatuses.includes(shift?.status)) actions = `<div class="actions">${button('mark-no-show', 'Mark as no-show', id, true)}</div>`;
+    if (shift?.status === 'briefing') actions = `<div class="actions">${button('release-incomplete-briefing', 'Release incomplete briefing', id, true)}</div>`;
     return `<div class="row"><div><h3>${role.title}</h3><small>${detail}</small></div>
       ${pill(shift ? statusLabels[shift.status] : 'Open', !shift || pendingStatuses.includes(shift.status))}${actions}</div>`;
   }).join('');
@@ -583,7 +596,7 @@ function organiserPage() {
     const info = profile(id);
     const entry = shiftFor(id);
     const applied = roster().applicants.includes(id);
-    const status = entry ? statusLabels[entry[1].status] : roster().cancelled.includes(id) ? 'Released' : applied ? 'Waiting' : 'Not applied';
+    const status = entry ? statusLabels[entry[1].status] : roster().noShows?.[id] ? 'No-show' : roster().cancelled.includes(id) ? 'Released' : applied ? 'Waiting' : 'Not applied';
     const qualified = Object.entries(roles).filter(([role]) => eligible(id, role)).map(([, role]) => role.title);
     const preferences = roster().roleApplications?.[id]?.roles;
     const choices = preferences ? preferences.map(role => roles[role].title).join(', ') :
@@ -592,6 +605,7 @@ function organiserPage() {
       <small><strong>Eligible for</strong> · ${safe(qualified.join(', '))}</small>
       <small><strong>Role choices</strong> · ${safe(choices)}</small>
       <small>Reliability · ${safe(info.reliability)}</small>
+      ${info.noShows.length ? `<small>Recorded no-shows · ${info.noShows.length}</small>` : ''}
       <small><strong>Verified event history</strong></small>
       ${info.records.length ? `<ul class="list organiser-history">${info.records.slice().reverse().map(record =>
         `<li>${safe(record.eventName)} · ${safe(roles[record.role].title)}</li>`).join('')}</ul>` : '<small>No verified shifts yet.</small>'}
@@ -719,6 +733,18 @@ document.addEventListener('click', click => {
     case 'replace-late':
       if (view !== 'organiser' || shift?.status !== 'lateReply' || !candidates(value).length) return;
       releaseShift(value, shift); break;
+    case 'mark-no-show':
+      if (view !== 'organiser' || !noShowStatuses.includes(shift?.status)) return;
+      if (!window.confirm('Confirm that ' + people[shift.person].name + ' missed this confirmed shift after their expected arrival time. Record a no-show and reopen the shift?')) return;
+      roster().noShows ??= {};
+      roster().noShows[shift.person] = { role: value, recordedAt: new Date().toISOString() };
+      releaseShift(value, shift, 'No-show recorded. Shift reopened.');
+      break;
+    case 'release-incomplete-briefing':
+      if (view !== 'organiser' || shift?.status !== 'briefing') return;
+      if (!window.confirm('Release this shift because the briefing is still incomplete?')) return;
+      releaseShift(value, shift, 'Incomplete briefing. Shift reopened.');
+      break;
     case 'release':
       if (shift?.person !== personId || !releasableStatuses.includes(shift.status)) return;
       releaseShift(value, shift); break;
