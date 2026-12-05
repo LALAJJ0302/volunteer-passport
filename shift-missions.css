@@ -1,0 +1,136 @@
+.mission-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .7rem 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+.mission-toolbar p { margin: 0; color: var(--muted); }
+.mission-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.3rem;
+}
+.mission-dashboard > .btn { margin-top: 1rem; }
+.mission-coverage {
+  display: grid;
+  gap: .3rem;
+  margin: 1.1rem 0 .65rem;
+  padding: .9rem 1rem;
+  border-radius: 10px;
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.mission-coverage[data-covered="true"] { background: var(--success-soft); color: var(--success); }
+.mission-coverage strong { font-size: 2rem; line-height: 1; letter-spacing: -.065em; }
+.mission-coverage strong span { font-size: 1.2rem; }
+.mission-coverage-bar { display: flex; gap: .35rem; margin-top: .25rem; }
+.mission-coverage-bar span { flex: 1; height: 5px; border-radius: 5px; background: currentColor; }
+.mission-coverage[data-covered="false"] .mission-coverage-bar span:last-child { opacity: .19; }
+.mission-decision, .mission-activity { margin-top: 1rem; }
+.mission-activity { border-top: 1px solid var(--line); padding-top: 1rem; }
+.mission-activity ol { margin: .5rem 0 0; padding-left: 1.2rem; color: var(--muted); }
+.mission-activity li { padding-block: .23rem; }
+.mission-phone {
+  min-width: 0;
+  border: 1px solid #dddae8;
+  border-radius: 24px;
+  overflow: hidden;
+  background: var(--sidebar);
+  box-shadow: 0 12px 28px -22px #211739a6;
+}
+.mission-phone > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .3rem .7rem; padding: .9rem 1rem; border-bottom: 1px solid var(--line); }
+.mission-phone > header h2 { font-size: .95rem; margin: 0; }
+.mission-phone > header span { font-size: .8rem; color: var(--muted); }
+.mission-screen { display: grid; justify-items: start; gap: .58rem; min-height: 225px; padding: 1rem; }
+.mission-screen h3, .mission-screen p, .mission-screen ul { margin: 0; }
+.mission-screen p { color: var(--muted); }
+.mission-phone-actions { display: grid; gap: .45rem; width: 100%; margin-top: .4rem; }
+.mission-credit { aspect-ratio: auto; min-height: 180px; padding: 1rem; }
+.mission-credit .credit-score strong { font-size: 3rem; }
+@media (max-width: 850px) {
+  .mission-layout { grid-template-columns: minmax(0, 1fr); }
+}
+.mission-knowledge { width: 100%; }
+.mission-knowledge fieldset { margin-bottom: .7rem; }
+.mission-knowledge [role="status"]:empty { display: none; }
+.mission-knowledge [role="status"]:not(:empty) {
+  margin: .6rem 0;
+  padding: .5rem .65rem;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+.drill { width: 100%; display: grid; gap: .55rem; }
+.drill .actions { margin: 0; }
+.drill .btn { justify-self: start; }
+.drill-cards, .drill-slots { display: grid; gap: .45rem; }
+.drill-slots { grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr)); }
+.drill-card, .drill-slot {
+  border: 1px solid var(--line); background: white; border-radius: 8px; color: var(--ink);
+  padding: .55rem .65rem; text-align: left; min-width: 0; overflow-wrap: anywhere;
+}
+.drill-card small, .drill-slot small { display: block; margin-top: .16rem; }
+.drill-card[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.drill-slot { border-style: dashed; background: var(--sidebar); }
+.drill-slot[data-filled="true"] { background: var(--success-soft); color: var(--success); border-style: solid; }
+.drill [role="status"]:empty, .pass-scanner [role="status"]:empty { display: none; }
+.event-pass {
+  width: 100%; padding: .9rem; border-radius: 13px; border: 1px solid #dfd9eb;
+  background: linear-gradient(145deg, #f2eefa, #fff 65%); color: var(--ink);
+}
+.event-pass h3, .event-pass p { margin: .38rem 0; }
+.event-pass code { font-size: 1rem; letter-spacing: .06em; }
+.event-pass .actions { margin: .45rem 0; }
+.pass-qr { display: block; max-width: 100%; height: auto; margin: .65rem 0; border-radius: 8px; }
+.pass-scanner { margin-block: .9rem; padding: .7rem; border: 1px solid var(--line); border-radius: 10px; }
+.pass-scanner h3 { margin-bottom: .45rem; }
+.pass-scanner label { font-size: .84rem; }
+.pass-scanner input:not([type="file"]) {
+  max-width: 100%; min-width: 0; padding: .48rem .6rem; border: 1px solid #dbd5e3; border-radius: 7px;
+}
+.pass-scanner .actions { margin-block: .3rem .55rem; }
+.pass-upload input { display: block; max-width: 100%; }
+.pass-camera { width: min(100%, 320px); border-radius: 8px; }
+
+.doors-drill { display: grid; width: 100%; gap: .7rem; }
+.doors-drill > .btn { justify-self: start; }
+.doors-map, .doors-tasks { display: grid; gap: .4rem; }
+.doors-map {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: #23247c;
+  padding: .45rem;
+  border: 2px solid var(--ink);
+}
+.doors-station {
+  display: grid; justify-items: start; align-content: start; min-width: 0;
+  padding: .45rem; text-align: left; color: var(--ink); background: #f5f0e6;
+  border: 1px dashed var(--accent); overflow-wrap: anywhere;
+}
+.doors-station[data-ready="true"] { background: var(--teal); border-style: solid; }
+.doors-station small { color: var(--ink); }
+.station-icon { font-size: 1.15rem; color: var(--accent-deep); }
+.doors-feedback { padding: .38rem .5rem; background: var(--yellow); }
+.mission-phone { border: 2px solid var(--ink); border-radius: 4px; box-shadow: 4px 4px 0 var(--ink); }
+.mission-phone > header { background: var(--accent); color: white; }
+.mission-phone > header span { color: white; }
+.mission-coverage { border-radius: 0; border-left: 4px solid currentColor; }
+.event-pass {
+  border: 2px solid var(--ink); border-radius: 4px; background: var(--teal);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.event-pass > h3 { font: 650 1.45rem Oswald, Impact, sans-serif; text-transform: uppercase; }
+.event-pass .pass-qr { border-radius: 0; }
+@media (max-width: 850px) {
+  .mission-layout[data-mobile-first="true"] > .mission-phone { order: -1; }
+}
+
+.mission-intro {
+  margin-bottom: 1rem;
+  border: 2px solid var(--ink);
+  border-left: .55rem solid var(--teal);
+}
+.mission-intro [id="doors-open-practice"] { margin-top: 1rem; max-width: 36rem; }
+.mission-intro > p:last-child { margin-bottom: 0; }
