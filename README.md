@@ -12,7 +12,7 @@ Run `npm ci` and `npm run dev`, then open the URL printed by Vite. Use `npm run 
 
 1. Open **Shift Missions** or go directly to `?view=mission`. The organiser dashboard and volunteer phone share the same rehearsal state.
 2. Select **Simulate cancellation**. Coverage drops from **2/2** to **1/2** and the next eligible newcomer receives a shift offer.
-3. Select **Accept shift** on the phone to restore coverage. Try the late or decline paths on another run. Late availability keeps the opening gap visible, and the organiser can wait for arrival or move to the next candidate.
+3. On the phone, select **Accept & start briefing check**. The volunteer answers two role-specific questions with feedback and retry. Passing both restores coverage. In the late branch, the organiser can wait or move to the next candidate. If they wait, the volunteer must pass the check before checking in.
 4. On the phone, check in. In the dashboard, verify the completed shift to see Passport points and the **First Shift** badge on the phone.
 5. Use **Restart mission** to rehearse again. This resets only the rehearsal. The separate **Volunteer** and **Organiser** workspace views also support shift offers, replies, check-in and credit verification.
 

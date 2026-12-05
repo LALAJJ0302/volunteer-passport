@@ -1,4 +1,4 @@
-import { people, events, roles, statusLabels, scoreRules, tiers, awards } from './data.js';
+import { people, events, roles, statusLabels, scoreRules, tiers, awards, briefingQuestions } from './data.js';
 import { mountShiftMissions } from './shift-missions.jsx';
 
 const storageKey = 'volunteer-passport-demo-v2';
@@ -59,7 +59,8 @@ const event = () => events[eventId];
 const roster = () => state.rosters[eventId];
 const assignments = () => Object.entries(roster().assigned);
 const shiftFor = id => assignments().find(([, shift]) => shift.person === id);
-const releasableStatuses = ['offered', 'confirmed', 'late', 'lateReply'];
+const releasableStatuses = ['offered', 'briefing', 'confirmed', 'late', 'lateReply'];
+const pendingStatuses = ['offered', 'briefing', 'late', 'lateReply'];
 const coverageStatuses = ['confirmed', 'arrived', 'completed'];
 
 function recordList(id) {
@@ -198,7 +199,7 @@ function render() {
 
 function roleCard(roleId, shift) {
   const role = roles[roleId];
-  return `<div class="toolbar"><h2>${role.title}</h2>${pill(statusLabels[shift.status], ['offered', 'late', 'lateReply'].includes(shift.status))}</div>
+  return `<div class="toolbar"><h2>${role.title}</h2>${pill(statusLabels[shift.status], pendingStatuses.includes(shift.status))}</div>
     <p><strong>${event().source ? 'Demo briefing at' : 'Meet at'} ${event().time}</strong> · ${event()[role.location]}</p>
     <p class="muted">Why you were offered this shift · ${safe(shift.reason || 'See the public selection rules.')}</p>
     <ul class="checks">${role.duties.map(duty => `<li>${duty}</li>`).join('')}</ul>`;
@@ -217,10 +218,13 @@ function volunteerPage() {
   if (entry) {
     const [role, shift] = entry;
     content = roleCard(role, shift);
-    if (shift.status === 'offered') content += `<div class="actions">${button('accept', 'Accept shift', role)}
+    if (shift.status === 'offered') content += `<div class="actions">${button('accept', 'Accept & start briefing check', role)}
       ${button('late-reply', 'I can only arrive after briefing', role, true)}${button('release', 'Decline offer', role, true)}</div>`;
+    if (shift.status === 'briefing') content += `${briefingForm(role)}
+      <div class="actions">${button('release', 'Release my spot', role, true)}</div>`;
     if (shift.status === 'lateReply') content += `<p>Opening coverage is still needed. ${shift.organiserWaiting ? 'The organiser is waiting for you.' : 'The organiser is reviewing your availability.'}</p>
-      <div class="actions">${shift.organiserWaiting ? button('arrive', 'Check in at the event', role) : ''}
+      ${shift.organiserWaiting && !shift.briefed ? briefingForm(role) : ''}
+      <div class="actions">${shift.organiserWaiting && shift.briefed ? button('arrive', 'Check in at the event', role) : ''}
       ${button('release', 'Release my spot', role, true)}</div>`;
     if (['confirmed', 'late'].includes(shift.status)) content += `<div class="actions">${button('arrive', 'Check in at the event', role)}
       ${shift.status === 'confirmed' ? button('late', 'I’m running late', role, true) : ''}${button('release', 'Release my spot', role, true)}</div>`;
@@ -329,7 +333,7 @@ function organiserPage() {
     }
     if (shift?.status === 'arrived') actions = verificationForm(id, shift);
     return `<div class="row"><div><h3>${role.title}</h3><small>${detail}</small></div>
-      ${pill(shift ? statusLabels[shift.status] : 'Open', !shift || ['offered', 'late', 'lateReply'].includes(shift.status))}${actions}</div>`;
+      ${pill(shift ? statusLabels[shift.status] : 'Open', !shift || pendingStatuses.includes(shift.status))}${actions}</div>`;
   }).join('');
   const pool = roster().applicants.slice().sort((a, b) => profile(b).score - profile(a).score || people[b].daysWaiting - people[a].daysWaiting);
   const applicantRows = pool.map(id => {
@@ -354,6 +358,16 @@ function verificationForm(role, shift) {
     <label class="option"><input type="checkbox" name="mentored"> Helped a newcomer</label>
     <label class="option"><input type="checkbox" name="feedback"> Received positive organiser feedback</label>
     <button class="btn" type="submit">Verify shift and award points</button></fieldset></form>`;
+}
+
+function briefingForm(role) {
+  return `<form class="mission-knowledge" data-briefing="${role}">
+    <h3>Briefing knowledge check</h3>
+    ${briefingQuestions(event(), role).map((question, step) => `<fieldset><legend>${safe(question.prompt)}</legend>
+      ${question.options.map((option, index) => `<label class="option">
+        <input type="radio" name="briefing-${step}" value="${index}" required> ${safe(option)}</label>`).join('')}
+      </fieldset>`).join('')}
+    <p role="status" data-briefing-feedback></p><button class="btn" type="submit">Finish briefing check</button></form>`;
 }
 
 function sharePassport() {
@@ -425,8 +439,8 @@ document.addEventListener('click', click => {
     }
     case 'accept':
       if (shift?.person !== personId || shift.status !== 'offered') return;
-      shift.status = 'confirmed';
-      announce('Shift accepted. Your organiser can see that this place is covered.'); break;
+      shift.status = 'briefing';
+      announce('Shift accepted. Complete the briefing check to confirm this place.'); break;
     case 'late-reply':
       if (shift?.person !== personId || shift.status !== 'offered') return;
       shift.status = 'lateReply'; shift.wasLate = true;
@@ -446,7 +460,7 @@ document.addEventListener('click', click => {
       shift.status = 'late'; shift.wasLate = true; announce('The organiser can see that you’re running late.'); break;
     case 'arrive':
       if (shift?.person !== personId || (!['confirmed', 'late'].includes(shift.status) &&
-          !(shift.status === 'lateReply' && shift.organiserWaiting))) return;
+          !(shift.status === 'lateReply' && shift.organiserWaiting && shift.briefed))) return;
       shift.status = 'arrived'; announce('You’re checked in.'); break;
     case 'share': sharePassport(); break;
   }
@@ -464,7 +478,23 @@ workspace.addEventListener('submit', submit => {
   submit.preventDefault();
   const form = submit.target;
   const fields = new FormData(form);
-  const { offer: offerRole, verify } = form.dataset;
+  const { offer: offerRole, verify, briefing } = form.dataset;
+  if (briefing) {
+    const shift = roster().assigned[briefing];
+    if (shift?.person !== personId || (shift.status !== 'briefing' &&
+        !(shift.status === 'lateReply' && shift.organiserWaiting && !shift.briefed))) return;
+    const incorrect = briefingQuestions(event(), briefing).find((question, step) =>
+      fields.get('briefing-' + step) !== String(question.answer));
+    if (incorrect) {
+      form.querySelector('[data-briefing-feedback]').textContent = incorrect.feedback + ' Try again.';
+      return;
+    }
+    shift.briefed = true;
+    if (shift.status === 'briefing') shift.status = 'confirmed';
+    announce(shift.status === 'confirmed' ? 'Briefing passed. Your shift is confirmed.' :
+      'Briefing passed. Check in when you arrive.');
+    return;
+  }
   if (offerRole) {
     const id = offer(offerRole, fields.get('applicant'));
     if (id) announce(people[id].name + ' was offered the shift.');

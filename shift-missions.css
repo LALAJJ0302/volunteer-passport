@@ -53,3 +53,13 @@
 @media (max-width: 850px) {
   .mission-layout { grid-template-columns: minmax(0, 1fr); }
 }
+.mission-knowledge { width: 100%; }
+.mission-knowledge fieldset { margin-bottom: .7rem; }
+.mission-knowledge [role="status"]:empty { display: none; }
+.mission-knowledge [role="status"]:not(:empty) {
+  margin: .6rem 0;
+  padding: .5rem .65rem;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
