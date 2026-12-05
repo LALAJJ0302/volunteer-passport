@@ -15,15 +15,26 @@ const initialState = () => {
   ];
   return { rosters: Object.fromEntries(Object.keys(events).map(id => [id, newRoster()])), past };
 };
+const pageInfo = {
+  volunteer: { label: 'Volunteer', icon: '⌂' },
+  game: { label: 'Game', title: 'Briefing game', icon: '◇' },
+  awards: { label: 'Awards', title: 'Awards', icon: '☆' },
+  passport: { label: 'Passport', title: 'Volunteer passport', icon: '▤' },
+  organiser: { label: 'Organiser', title: 'Event operations', icon: '⊞' },
+};
+const start = new URLSearchParams(location.search);
 let state = readState();
-let view = 'volunteer';
-let personId = 'maya';
+let view = Object.hasOwn(pageInfo, start.get('view')) ? start.get('view') : 'volunteer';
+let personId = Object.hasOwn(people, start.get('volunteer')) ? start.get('volunteer') : 'maya';
 let eventId = 'community';
 
 function readState() {
   try {
     const stored = JSON.parse(localStorage.getItem(storageKey));
-    if (stored?.rosters && Array.isArray(stored.past)) return stored;
+    if (stored?.rosters && Array.isArray(stored.past)) {
+      for (const id of Object.keys(events)) stored.rosters[id] ??= newRoster();
+      return stored;
+    }
     const fresh = initialState();
     const previous = JSON.parse(localStorage.getItem('volunteer-passport-demo-v1'));
     if (!previous || typeof previous.assigned !== 'object') return fresh;
@@ -64,10 +75,14 @@ function credit(record) {
 function profile(id) {
   const records = recordList(id);
   const score = records.reduce((total, record) => total + credit(record), 0);
-  const tier = tiers.filter(item => score >= item.threshold).at(-1)?.name ?? 'Getting started';
+  const tier = tierFor(score);
   const earned = awards.filter(award => award.tally(records) >= award.goal);
   return { records, score, tier, earned, hours: records.reduce((total, record) => total + record.hours, 0),
     skills: [...new Set(records.map(record => roles[record.role].skill))] };
+}
+
+function tierFor(score) {
+  return tiers.findLast(item => score >= item.threshold)?.name ?? 'Getting started';
 }
 
 function eligible(id, role) {
@@ -133,8 +148,25 @@ function render() {
   document.querySelectorAll('[data-action="view"]').forEach(item => {
     item.setAttribute('aria-pressed', String(item.dataset.value === view));
   });
-  document.querySelector('#event-title').textContent = event().title;
-  document.querySelector('#event-time').textContent = event().when;
+  const page = pageInfo[view];
+  document.querySelector('#breadcrumb').textContent = page.label;
+  document.querySelector('#page-icon').textContent = page.icon;
+  document.querySelector('#event-title').textContent = page.title ?? event().title;
+  const subtitle = document.querySelector('#event-time');
+  if (view === 'passport' || view === 'awards') {
+    subtitle.textContent = view === 'passport' ? 'Your verified volunteering record across events.' : 'Badges, tiers and the contributions that earn them.';
+  } else {
+    const date = (view === 'volunteer' ? '' : event().title + ' · ') + event().when;
+    subtitle.textContent = date + (event().venue ? ' · ' + event().venue : '');
+    if (event().source) {
+      const source = document.createElement('a');
+      source.href = event().source;
+      source.target = '_blank';
+      source.rel = 'noopener noreferrer';
+      source.textContent = 'Official event listing ↗';
+      subtitle.append(document.createTextNode(' · '), source);
+    }
+  }
   eventSelect.innerHTML = options(Object.entries(events).map(([id, item]) => [id, item.title]), eventId);
   identity.innerHTML = options(Object.entries(people).map(([id, item]) => [id, item.name]), personId);
   const pages = { volunteer: volunteerPage, game: gamePage, awards: awardsPage, passport: passportPage, organiser: organiserPage };
@@ -144,7 +176,7 @@ function render() {
 function roleCard(roleId, shift) {
   const role = roles[roleId];
   return `<div class="toolbar"><h2>${role.title}</h2>${pill(statusLabels[shift.status], ['offered', 'late'].includes(shift.status))}</div>
-    <p><strong>Meet at ${event().time}</strong> · ${event()[role.location]}</p>
+    <p><strong>${event().source ? 'Demo briefing at' : 'Meet at'} ${event().time}</strong> · ${event()[role.location]}</p>
     <p class="muted">Why you were offered this shift · ${safe(shift.reason || 'See the public selection rules.')}</p>
     <ul class="checks">${role.duties.map(duty => `<li>${duty}</li>`).join('')}</ul>`;
 }
@@ -153,7 +185,7 @@ function volunteerPage() {
   const entry = shiftFor(personId);
   let content = `<h2>Volunteer callout</h2><p>Help welcome guests, support the event floor or lead the check-in team.</p>
     <p>${Object.values(roles).length} shifts · Including a place reserved for a first-time volunteer</p>
-    ${button('apply', 'Apply to volunteer')}`;
+    ${button('apply', event().source ? 'Apply in demo' : 'Apply to volunteer')}`;
   if (roster().applicants.includes(personId)) {
     content = `<h2>Your application</h2>${pill('In the applicant pool', true)}
       <p>Your organiser will send you a shift offer if a matching place is available. Your event status appears here.</p>`;
@@ -169,10 +201,24 @@ function volunteerPage() {
     if (shift.status === 'arrived') content += '<p>You’re checked in. The organiser can verify your service after the event.</p>';
     if (shift.status === 'completed') content += button('view', 'See earned rewards', 'awards');
   }
-  return `<div class="columns"><section class="card">${content}</section>
+  const demoNote = event().source ? '<p class="demo-note">This is a practice roster. Demo applications do not reach the event organiser.</p>' : '';
+  return `<div class="columns"><section class="card">${demoNote}${content}</section>
     <section class="card"><h2>How places are offered</h2><ol class="list">
     <li>An experienced volunteer leads check-in.</li><li>One check-in place is reserved for a newcomer.</li>
-    <li>Applicants for the open shift are ranked by Passport points, then by time spent waiting.</li></ol></section></div>`;
+    <li>Applicants for the open shift are ranked by Passport points, then by time spent waiting.</li></ol></section></div>
+    ${eventDiscovery()}`;
+}
+
+function eventDiscovery() {
+  const cards = Object.entries(events).filter(([, listing]) => listing.source).map(([id, listing]) =>
+    `<article class="card event-card"><span class="event-category">${listing.category}</span>
+      <h3>${safe(listing.title)}</h3><p>${safe(listing.when)}</p>
+      ${listing.venue ? `<p>${safe(listing.venue)}</p>` : ''}
+      <div class="event-links"><a href="${safe(listing.source)}" target="_blank" rel="noopener noreferrer">Official listing ↗</a>
+      ${id === eventId ? '<span class="muted">Current demo</span>' : button('scenario', 'Try demo roster', id, true)}</div></article>`);
+  return `<section class="event-discovery" aria-labelledby="event-discovery-title"><h2 id="event-discovery-title">Sydney event listings</h2>
+    <p class="muted">Public organiser listings found with Exa. Each demo roster uses sample shifts.</p>
+    <div class="event-grid">${cards.join('')}</div></section>`;
 }
 
 function gamePage() {
@@ -198,7 +244,7 @@ function gamePage() {
 
 function awardsPage() {
   const result = profile(personId);
-  return `<div class="columns"><section class="card"><div class="toolbar"><h2>Awards</h2>${pill(result.tier)}</div>
+  return `<div class="columns"><section class="card"><div class="toolbar"><h2>Badge collection</h2>${pill(result.tier)}</div>
     <p><strong class="stat">${result.score}</strong> Passport points across all events</p>
     <div class="awards-grid">${awards.map(award => {
       const count = Math.min(award.tally(result.records), award.goal);
@@ -213,15 +259,32 @@ function awardsPage() {
 
 function passportPage() {
   const info = profile(personId);
-  return `<div class="columns"><section class="card"><div class="toolbar"><h2>${people[personId].name}</h2>${pill(info.tier)}</div>
-    <div class="metrics"><div><strong>${info.score}</strong><small>Passport points</small></div>
-    <div><strong>${info.records.length}</strong><small>Verified shifts</small></div><div><strong>${info.hours}</strong><small>Volunteer hours</small></div></div>
-    <h3>Skills demonstrated</h3><p>${info.skills.length ? info.skills.map(skill => pill(skill)).join(' ') : 'Skills appear after your first verified shift.'}</p>
-    <h3>Briefing game history</h3>${gameHistory(personId, info)}${button('share', 'Create shareable Passport link', '', true)}
-    <p class="muted">The share link includes your name, completed roles, points and badges as a demo snapshot.</p>
-    <div id="share-output"></div></section>
-    <section class="card"><h2>Event history</h2>${historyMarkup(info.records)}
-    <h3 class="subheading">Earned awards</h3><p>${info.earned.length ? info.earned.map(award => pill(award.icon + ' ' + award.name)).join(' ') : 'Your earned awards will appear here.'}</p></section></div>`;
+  const nextTier = tiers.find(tier => tier.threshold > info.score);
+  const progress = nextTier ? `<div class="tier-progress"><p>${nextTier.threshold - info.score} points to ${nextTier.name}</p>
+    <progress max="${nextTier.threshold}" value="${info.score}" aria-label="Progress to ${nextTier.name}"></progress></div>`
+    : '<p class="muted">Highest tier earned</p>';
+  return `<div class="passport-layout"><div class="stack">
+    ${creditCard(people[personId].name, info.score, info.tier)}
+    ${progress}
+    <div class="metrics"><div><strong>${info.records.length}</strong><small>Verified shifts</small></div>
+    <div><strong>${info.hours}</strong><small>Volunteer hours</small></div></div>
+    <section class="card"><h2>Share your passport</h2>
+    <p class="muted">Create a snapshot of your completed roles, points and badges.</p>
+    ${button('share', 'Create shareable Passport link', '', true)}<div id="share-output"></div></section>
+    </div><div class="stack">
+    <section class="card"><h2>Event history</h2>${historyMarkup(info.records)}</section>
+    <section class="card passport-meta"><div><h2>Skills and badges</h2>
+    <p>${info.skills.length ? info.skills.map(skill => pill(skill)).join(' ') : 'Skills appear after your first verified shift.'}</p>
+    <p>${info.earned.length ? info.earned.map(award => pill(award.icon + ' ' + award.name)).join(' ') : 'Your earned awards will appear here.'}</p></div>
+    <div><h3>Briefing game history</h3>${gameHistory(personId, info)}</div></section></div></div>`;
+}
+
+function creditCard(name, score, tier) {
+  return `<section class="credit-card" data-tier="${safe(tier.toLowerCase())}" aria-label="Volunteer Credit card">
+    <div class="credit-top"><span class="credit-issuer"><span class="credit-issuer-icon" aria-hidden="true">✦</span>Volunteer Credit</span>
+    <span class="credit-tier">${safe(tier)}</span></div>
+    <div class="credit-score"><small>Passport points</small><strong>${safe(score)}</strong></div>
+    <div class="credit-bottom"><span><small>Volunteer</small><strong>${safe(name)}</strong></span><span class="credit-chip" aria-hidden="true"></span></div></section>`;
 }
 
 function historyMarkup(records) {
@@ -308,13 +371,16 @@ function showShared() {
       !Array.isArray(summary.roles) || !Array.isArray(summary.awards)) return false;
   const roleNames = summary.roles.filter(id => Object.hasOwn(roles, id)).map(id => roles[id].title);
   const earned = awards.filter(award => summary.awards.includes(award.id));
-  document.querySelector('.switcher').hidden = true;
-  document.querySelector('.reset').hidden = true;
-  document.querySelector('.event-controls').hidden = true;
+  document.body.classList.add('shared');
+  document.querySelector('.sidebar').hidden = true;
+  document.querySelector('#breadcrumb').textContent = 'Shared passport';
+  document.querySelector('#page-icon').textContent = '▤';
   document.querySelector('#event-title').textContent = people[summary.person].name;
   document.querySelector('#event-time').textContent = 'Shared Volunteer Passport';
-  workspace.innerHTML = `<section class="card"><h2>Volunteer achievements</h2>
-    <p><strong>${Number(summary.score) || 0}</strong> Passport points · <strong>${Number(summary.hours) || 0}</strong> volunteer hours</p>
+  const score = Number.isSafeInteger(summary.score) && summary.score >= 0 ? summary.score : 0;
+  workspace.innerHTML = `${creditCard(people[summary.person].name, score, tierFor(score))}
+    <section class="card"><h2>Volunteer achievements</h2>
+    <p><strong>${Number(summary.hours) || 0}</strong> volunteer hours</p>
     <p>${roleNames.map(name => pill(name)).join(' ')}</p><p>${earned.map(award => pill(award.name)).join(' ')}</p>
     <ul class="list">${summary.events.slice(0, 25).map(name => `<li>${safe(name)}</li>`).join('')}</ul>
     <p class="muted">Volunteer-shared prototype snapshot. Its contents are not independently verifiable.</p>
@@ -329,6 +395,13 @@ document.addEventListener('click', click => {
   const shift = roster().assigned[value];
   switch (action) {
     case 'view': setView(value); break;
+    case 'scenario':
+      if (!Object.hasOwn(events, value)) return;
+      eventId = value;
+      setView('volunteer');
+      document.querySelector('#event-title').scrollIntoView({ block: 'nearest' });
+      document.querySelector('#event-title').focus({ preventScroll: true });
+      break;
     case 'reset':
       if (!window.confirm('Reset this browser’s demo records?')) return;
       state = initialState(); personId = 'maya'; eventId = 'community'; view = 'volunteer'; announce('Demo reset.'); break;

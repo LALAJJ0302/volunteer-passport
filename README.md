@@ -2,6 +2,8 @@
 
 A working hackathon prototype for MLAI volunteer onboarding, fair shift allocation and recognition across events.
 
+The Passport includes a Volunteer Credit card. Open `?view=passport&volunteer=alex` for a populated example. The Volunteer workspace also features three Sydney event listings found in the Exa Search Playground and checked against their organisers' pages. **Try demo roster** opens a practice scenario with fictional shifts. **Official listing** opens the real event page.
+
 ## Run it
 
 Open `index.html` or run `python3 -m http.server 8091 --bind 127.0.0.1` and visit http://127.0.0.1:8091. The app uses plain HTML, CSS and JavaScript. It has no packages or API keys.
@@ -24,4 +26,4 @@ Rosters, scores and profiles use fictional data in the visitor's browser. The ro
 
 - **Codex and GitHub** for development and versioning. **AutoHand** can help test or review an isolated branch.
 - **Vercel** deploys the static files using the **Other** framework preset. No build command or environment variables are required.
-- **Exa** can support a future search for public venue or volunteer resources. **Prune** can support a future AI-generated game draft for organiser review. The prototype's selection, scores and verification are deterministic.
+- **Exa** was used to discover public organiser listings. The checked listings are stored as demo content so the app runs without a browser API key. **Prune** can support a future AI-generated game draft for organiser review. The prototype's selection, scores and verification are deterministic.
