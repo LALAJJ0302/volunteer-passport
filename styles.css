@@ -345,3 +345,19 @@ body { background: var(--sidebar); }
   padding: .65rem .8rem;
   background: var(--sidebar);
 }
+
+.passport-character-picker { grid-column: 1 / -1; }
+.passport-character-picker summary { cursor: pointer; font-weight: 650; }
+.passport-character-picker[open] summary { margin-bottom: .55rem; }
+.character-roster {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 65px), 1fr)); gap: .35rem;
+}
+.character-option {
+  display: grid; justify-items: center; align-content: center; gap: .2rem;
+  padding: .38rem .2rem; min-height: 3.5rem; border: 2px solid var(--ink);
+  background: #e2e1ff; color: var(--ink); font-size: .78rem; font-weight: 700;
+}
+.character-option[aria-pressed="true"] { background: var(--teal); box-shadow: inset 0 0 0 2px white; }
+.character-option .pixel-avatar { width: 23px; }
+.passport-arcade .character-option:focus-visible { outline-color: white; }
+.practice-character-picker { max-width: 38rem; }

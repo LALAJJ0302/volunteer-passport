@@ -17,11 +17,15 @@ const palettes = {
   riley: ['#64372c', '#efb38a', '#a4f3ca'],
 };
 
-function avatar(id) {
+export function avatarPixels(id) {
   const [hair, skin, jacket] = palettes[id];
   const colours = { H: hair, S: skin, J: jacket, D: '#161821', T: '#24305d', C: '#f8ead7' };
+  return sprite.flatMap(row => [...row].map(pixel => colours[pixel] ?? 'transparent'));
+}
+
+function avatar(id) {
   return '<span class="pixel-avatar" aria-hidden="true">' +
-    sprite.flatMap(row => [...row].map(pixel => '<i style="--pixel:' + (colours[pixel] ?? 'transparent') + '"></i>')).join('') +
+    avatarPixels(id).map(colour => '<i style="--pixel:' + colour + '"></i>').join('') +
     '</span>';
 }
 
@@ -34,5 +38,11 @@ export function passportArcade(id, info, safe) {
       <h2 id="passport-name" tabindex="-1">${safe(person.name)}</h2>
       <p>${status}</p>
     </div>
+    <details class="passport-character-picker">
+      <summary>Choose a demo volunteer</summary>
+      <div class="character-roster">${Object.entries(people).map(([key, volunteer]) =>
+        `<button type="button" class="character-option" data-action="profile-pick" data-value="${key}"
+          aria-label="${safe(volunteer.name)}" aria-pressed="${key === id}">${avatar(key)}<span>${safe(volunteer.name.split(' ')[0])}</span></button>`).join('')}</div>
+    </details>
   </section>`;
 }

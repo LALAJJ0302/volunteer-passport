@@ -13,7 +13,7 @@ const announcement = document.querySelector('#announcement');
 const eventSelect = document.querySelector('#event-select');
 const identity = document.querySelector('#identity');
 const missionHost = document.createElement('div');
-let missionMounted = false;
+let renderMission;
 const workspaceWidgets = [];
 let pendingApplicant = null;
 const newRoster = () => ({ applicants: ['alex', 'sam', 'ellie', 'jordan', 'aria'], assigned: {}, cancelled: [], briefings: {} });
@@ -211,8 +211,8 @@ function render() {
   identity.innerHTML = options(Object.entries(people).map(([id, item]) => [id, item.name]), personId);
   if (view === 'mission') {
     if (missionHost.parentElement !== workspace) workspace.replaceChildren(missionHost);
-    if (!missionMounted) {
-      mountShiftMissions(missionHost, (name, onTime, rehearsal) => {
+    if (!renderMission) {
+      renderMission = mountShiftMissions(missionHost, (name, onTime, rehearsal) => {
         const id = Object.keys(people).find(key => people[key].name === name);
         if (!id) return;
         state.missionStamps ??= {};
@@ -220,9 +220,12 @@ function render() {
           role: 'buddy', hours: events.kindness.hours, onTime, eventName: events.kindness.title, stamp: true, rehearsal,
         };
         announce(name + ' earned a Hacks of Kindness stamp.');
+      }, id => {
+        personId = id;
+        render();
       });
-      missionMounted = true;
     }
+    renderMission(personId);
     return;
   }
   const pages = { volunteer: volunteerPage, awards: awardsPage, passport: passportPage, organiser: organiserPage };

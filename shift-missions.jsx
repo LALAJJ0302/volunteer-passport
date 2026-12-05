@@ -1,6 +1,7 @@
 import React, { useReducer, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { events, people, roles, scoreRules, tiers } from './data.js';
+import { avatarPixels } from './passport-arcade.js';
 import { DoorsOpen } from './doors-open.jsx';
 import { EventPass, issueEventCode, PassScanner } from './event-pass.jsx';
 import './shift-missions.css';
@@ -186,22 +187,35 @@ function VolunteerPanel({ state, dispatch }) {
   </section>;
 }
 
-function ShiftMissions({ onVerify }) {
+function ShiftMissions({ onVerify, volunteer, onSelectVolunteer }) {
   const [state, send] = useReducer(missionReducer, null, initialMission);
   const dispatch = (type, detail = {}) => send({ type, ...detail });
-  const [practice, setPractice] = useState(false);
+  const [practiceVolunteer, setPracticeVolunteer] = useState(null);
+  const practice = practiceVolunteer !== null;
   const [practiceResult, setPracticeResult] = useState(null);
   return <div className="mission">
     <section className="mission-intro card" aria-labelledby="mission-intro-heading">
       <h2 id="mission-intro-heading">Play the volunteer briefing game</h2>
       <p>Get three stations ready for Hacks of Kindness. Route the queue, help a guest find step-free access and hand over catering to the backup.</p>
+      {!practice && <fieldset className="practice-character-picker">
+        <legend>Choose your volunteer</legend>
+        <div className="character-roster">
+          {Object.entries(people).map(([id, person]) => <button key={id} type="button" className="character-option"
+            aria-label={person.name} aria-pressed={id === volunteer} onClick={() => onSelectVolunteer(id)}>
+            <span className="pixel-avatar" aria-hidden="true">{avatarPixels(id).map((colour, index) =>
+              <i key={index} style={{ '--pixel': colour }} />)}</span>
+            <span>{person.name.split(' ')[0]}</span>
+          </button>)}
+        </div>
+      </fieldset>}
       <div className="actions">
-        <button type="button" className="btn" aria-expanded={practice} aria-controls="doors-open-practice" onClick={() => { setPractice(value => !value); setPracticeResult(null); }}>
+        <button type="button" className="btn" aria-expanded={practice} aria-controls="doors-open-practice" onClick={() => { setPracticeVolunteer(practice ? null : volunteer); setPracticeResult(null); }}>
           {practice ? 'Close practice' : 'Play game now'}
         </button>
         <button type="button" className="btn secondary" data-action="view" data-value="awards">See awards &amp; badges</button>
       </div>
       <div id="doors-open-practice" hidden={!practice}>
+        {practice && <p><strong>Playing as {people[practiceVolunteer].name}</strong></p>}
         {practice && (practiceResult ? <div className="doors-practice-result" role="status">
           <p><strong>Practice complete</strong> · {practiceResult.seconds}s · {practiceResult.mistakes} retries</p>
           <button type="button" className="btn secondary" onClick={() => setPracticeResult(null)}>Try again</button>
@@ -220,6 +234,7 @@ function ShiftMissions({ onVerify }) {
   </div>;
 }
 
-export function mountShiftMissions(container, onVerify) {
-  createRoot(container).render(<ShiftMissions onVerify={onVerify} />);
+export function mountShiftMissions(container, onVerify, onSelectVolunteer) {
+  const root = createRoot(container);
+  return volunteer => root.render(<ShiftMissions onVerify={onVerify} volunteer={volunteer} onSelectVolunteer={onSelectVolunteer} />);
 }
