@@ -1,0 +1,62 @@
+:root {
+  color-scheme: light;
+  --ink: #19342b;
+  --muted: #546760;
+  --line: #d8e3db;
+  --surface: #fffefa;
+  --green: #184738;
+  --mint: #deeee2;
+  --cream: #f6f6ef;
+  --amber: #684411;
+  --sand: #f5ead1;
+  font-family: "Avenir Next", Avenir, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--cream); color: var(--ink); }
+button, select { font: inherit; }
+button { cursor: pointer; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #b06a24; outline-offset: 3px; }
+.topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; justify-content: space-between; padding: .9rem max(1.2rem, calc((100vw - 1080px) / 2)); background: var(--surface); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: .65rem; font-weight: 800; }
+.brand-mark { display: grid; place-items: center; border-radius: 9px; width: 2rem; height: 2rem; background: var(--green); color: #f1f7ed; }
+.switcher { display: flex; gap: .2rem; background: var(--cream); border-radius: 10px; padding: .25rem; }
+.switcher button, .reset { border: 0; border-radius: 7px; padding: .45rem .75rem; color: var(--muted); background: transparent; font-weight: 650; }
+.switcher button[aria-pressed="true"] { color: var(--ink); background: white; box-shadow: 0 1px 4px #19342b22; }
+.reset:hover { background: var(--cream); color: var(--ink); }
+.shell { width: min(1080px, calc(100% - 2.4rem)); margin-inline: auto; }
+.event { margin-top: 1.6rem; border-radius: 20px; background: var(--green); color: #fffefa; padding: clamp(1.5rem, 5vw, 3rem); }
+.event h1 { font-family: Georgia, serif; font-size: clamp(2.4rem, 6vw, 4.4rem); font-weight: 400; letter-spacing: -.055em; line-height: 1; margin: .52rem 0 .8rem; }
+.event p { margin: 0; color: #e1eee6; }
+.overline { text-transform: uppercase; letter-spacing: .14em; font-weight: 800; font-size: .74rem; }
+#announcement { color: var(--green); font-weight: 700; margin: 1rem 0; }
+#announcement:empty { margin: 0 0 1.25rem; }
+.columns { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.stack { display: grid; gap: 1rem; }
+.card { padding: clamp(1rem, 3vw, 1.65rem); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+.card h2 { margin: 0 0 .7rem; font-family: Georgia, serif; font-weight: 400; font-size: 1.8rem; letter-spacing: -.025em; }
+.card h3 { margin: 0; font-size: 1.05rem; }
+.card p, li { line-height: 1.55; }
+.muted, small { color: var(--muted); }
+.toolbar, .row { display: flex; align-items: center; justify-content: space-between; gap: .65rem; flex-wrap: wrap; }
+.row { padding: .85rem 0; border-bottom: 1px solid var(--line); }
+.row:last-child { border-bottom: 0; padding-bottom: 0; }
+.row small { display: block; margin-top: .25rem; }
+.pill { display: inline-block; border-radius: 100px; background: var(--mint); color: var(--green); padding: .35rem .65rem; font-weight: 750; font-size: .78rem; }
+.pill.pending { background: var(--sand); color: var(--amber); }
+.btn { border: 1px solid var(--green); border-radius: 9px; padding: .55rem .85rem; font-weight: 700; background: var(--green); color: white; }
+.btn.secondary { background: transparent; color: var(--green); }
+.btn:hover { box-shadow: 0 0 0 3px #adc7b770; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
+select { border: 1px solid #859b8d; padding: .45rem .6rem; border-radius: 8px; background: white; color: var(--ink); max-width: 100%; }
+.checks { padding-left: 1.15rem; }
+fieldset { margin: 0 0 1rem; padding: .65rem; border: 1px solid var(--line); border-radius: 9px; }
+legend { font-weight: 700; }
+.option { display: flex; gap: .5rem; padding: .32rem .1rem; align-items: baseline; }
+.badge { background: var(--mint); padding: .8rem; border-radius: 9px; }
+.list { margin: .5rem 0 0; padding-left: 1.3rem; }
+footer.shell { color: var(--muted); padding-block: 1.5rem; font-size: .86rem; }
+@media (max-width: 720px) {
+  .columns { grid-template-columns: 1fr; }
+  .topbar { gap: .6rem; }
+  .brand { flex-basis: 100%; }
+}
