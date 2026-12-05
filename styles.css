@@ -376,3 +376,6 @@ body { background: var(--sidebar); }
 .role-choice small { display: block; }
 .role-choice:has(input:disabled) { color: var(--muted); }
 [data-role-error] { color: #9f2c16; font-weight: 650; }
+
+.organiser-history { margin: .25rem 0 .35rem; padding-left: 1.1rem; font-size: .82rem; }
+.organiser-history li { padding-block: 0; }

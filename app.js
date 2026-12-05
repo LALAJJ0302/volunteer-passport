@@ -144,20 +144,30 @@ function selectedRoles(id) {
   return roster().roleApplications?.[id]?.roles ?? Object.keys(roles).filter(role => eligible(id, role));
 }
 
+function invitationBlock(id, role) {
+  if (roster().cancelled.includes(id)) return 'Released this event';
+  if (shiftFor(id)) return 'Already has a shift';
+  if (!eligible(id, role)) return role === 'lead' ? 'Lead experience required' : 'Newcomer place';
+  return '';
+}
+
 function candidates(role, override = null) {
-  return sortByWaiting(roster().applicants.filter(id => id !== override && !roster().cancelled.includes(id) &&
-    !shiftFor(id) && eligible(id, role) && selectedRoles(id).includes(role)));
+  return sortByWaiting(roster().applicants.filter(id => id !== override && !invitationBlock(id, role) &&
+    selectedRoles(id).includes(role)));
 }
 
 function offer(role, preferred) {
-  if (roster().assigned[role]) return null;
-  const available = candidates(role);
-  const id = preferred || available[0];
-  if (!available.includes(id)) return null;
+  if (!Object.hasOwn(roles, role) || roster().assigned[role]) return null;
+  const recommended = candidates(role)[0];
+  const id = preferred || recommended;
+  if (!id || !Object.hasOwn(people, id) || invitationBlock(id, role)) return null;
+  const applied = roster().applicants.includes(id);
   const roleReason = { lead: 'Verified lead experience', buddy: 'Reserved newcomer place', floor: 'Open to eligible volunteers' }[role];
-  const orderReason = id === available[0] ? 'Longest waiting of eligible applicants' : 'Organiser selected an eligible applicant';
-  const reason = roleReason + ' · ' + orderReason;
-  roster().assigned[role] = { person: id, status: 'offered', reason };
+  const orderReason = id === recommended ? 'Longest waiting of eligible applicants' : !applied ?
+    'Direct invitation from the organiser' : !selectedRoles(id).includes(role) ?
+      'Organiser invited an eligible applicant outside their role choices' : 'Organiser selected an eligible applicant';
+  if (!applied) roster().applicants.push(id);
+  roster().assigned[role] = { person: id, status: 'offered', reason: roleReason + ' · ' + orderReason };
   return id;
 }
 
@@ -531,19 +541,34 @@ function legacyBriefingHistory(id, info) {
   return entries.size ? `<div><h3>Past briefings</h3><ul class="list">${Array.from(entries, ([name, score]) => `<li>${safe(name)} · ${score}/3 first try</li>`).join('')}</ul></div>` : '';
 }
 
+function organiserVolunteerOptions(role, pool) {
+  const recommended = candidates(role);
+  const order = [...new Set([...recommended, ...pool])];
+  return '<option value="" selected disabled>Choose a volunteer</option>' + order.map(id => {
+    const blocked = invitationBlock(id, role);
+    const applied = roster().applicants.includes(id);
+    const status = blocked || (recommended[0] === id ? 'Recommended' : !applied ? 'Direct invite' :
+      selectedRoles(id).includes(role) ? waitingLabel(id) : 'Role not chosen');
+    return `<option value="${safe(id)}"${blocked ? ' disabled' : ''}>${safe(people[id].name + ' · ' + status)}</option>`;
+  }).join('');
+}
+
 function organiserPage() {
   const count = assignments().filter(([role, shift]) => roles[role].group === 'Check-in' && coverageStatuses.includes(shift.status)).length;
+  const applicants = sortByWaiting(roster().applicants);
+  const pool = [...applicants, ...Object.keys(people).filter(id => !applicants.includes(id))];
   const shiftRows = Object.entries(roles).map(([id, role]) => {
     const shift = roster().assigned[id];
     const remaining = candidates(id);
     const detail = shift ? `${people[shift.person].name} · ${safe(shift.reason || 'Shift offered')}` : 'Unfilled';
     let actions = '';
-    if (!shift && remaining.length) {
-      const choices = remaining.map(id => [id, people[id].name + ' · ' + waitingLabel(id)]);
-      actions = `<form class="actions inline-form" data-offer="${id}"><select name="applicant" aria-label="Eligible applicant for ${role.title}">${options(choices)}</select>
-        <button class="btn secondary" type="submit">Offer shift</button></form>`;
+    if (!shift) {
+      const canInvite = pool.some(person => !invitationBlock(person, id));
+      actions = `<form class="actions inline-form" data-offer="${id}">
+        <select name="applicant" aria-label="Volunteer for ${role.title}" required>${organiserVolunteerOptions(id, pool)}</select>
+        <button class="btn secondary" type="submit"${canInvite ? '' : ' disabled'}>Offer shift</button></form>
+        ${canInvite ? '' : '<p class="muted">No volunteer is currently eligible and available for this shift.</p>'}`;
     }
-    if (!shift && !remaining.length) actions = '<p class="muted">No available applicant has chosen this role and meets its requirements.</p>';
     if (shift?.status === 'lateReply') {
       actions = `<div class="actions">
         ${shift.organiserWaiting ? pill('Waiting for arrival', true) : button('wait-for-late', 'Wait for volunteer', id, true)}
@@ -554,29 +579,32 @@ function organiserPage() {
     return `<div class="row"><div><h3>${role.title}</h3><small>${detail}</small></div>
       ${pill(shift ? statusLabels[shift.status] : 'Open', !shift || pendingStatuses.includes(shift.status))}${actions}</div>`;
   }).join('');
-  const pool = sortByWaiting(roster().applicants);
   const applicantRows = pool.map(id => {
     const info = profile(id);
     const entry = shiftFor(id);
-    const status = entry ? statusLabels[entry[1].status] : roster().cancelled.includes(id) ? 'Released' : 'Waiting';
+    const applied = roster().applicants.includes(id);
+    const status = entry ? statusLabels[entry[1].status] : roster().cancelled.includes(id) ? 'Released' : applied ? 'Waiting' : 'Not applied';
     const qualified = Object.entries(roles).filter(([role]) => eligible(id, role)).map(([, role]) => role.title);
     const preferences = roster().roleApplications?.[id]?.roles;
-    const choices = preferences ? preferences.map(role => roles[role].title).join(', ') : 'Open to all eligible roles (demo default)';
-    return `<div class="row"><div><strong>${safe(people[id].name)}</strong><small>${info.records.length ? 'Returning' : 'Newcomer'} · ${waitingLabel(id)}</small>
+    const choices = preferences ? preferences.map(role => roles[role].title).join(', ') :
+      applied ? 'Open to all eligible roles (demo default)' : 'No role choices yet';
+    return `<div class="row"><div><strong>${safe(people[id].name)}</strong><small>${info.records.length ? 'Returning' : 'Newcomer'}${applied ? ' · ' + waitingLabel(id) : ''}</small>
       <small><strong>Eligible for</strong> · ${safe(qualified.join(', '))}</small>
       <small><strong>Role choices</strong> · ${safe(choices)}</small>
       <small>Reliability · ${safe(info.reliability)}</small>
+      <small><strong>Verified event history</strong></small>
+      ${info.records.length ? `<ul class="list organiser-history">${info.records.slice().reverse().map(record =>
+        `<li>${safe(record.eventName)} · ${safe(roles[record.role].title)}</li>`).join('')}</ul>` : '<small>No verified shifts yet.</small>'}
       ${info.skills.length ? `<small>${safe(info.skills.join(' · '))}</small>` : ''}</div>${pill(status, status === 'Waiting')}</div>`;
   }).join('');
   return `<div class="columns"><section class="card"><div class="toolbar"><h2>Live shift coverage</h2>${pill('Check-in ' + count + '/2 confirmed', count < 2)}</div>
     <p class="muted">Coverage counts confirmed, checked-in and verified shifts. Late arrivals are flagged for follow-up.</p>
     ${Object.keys(roles).some(role => !roster().assigned[role] && candidates(role).length) ? button('initial-offers', 'Send suggested offers') : ''}
     ${shiftRows}</section><div class="stack">
-    <section class="card"><div data-widget="scan"></div><div id="passport-scan-preview" class="passport-scan-preview"></div></section>
-    <section class="card"><h2>Applicants by waiting time</h2>
-    <p class="muted">The lead requires experience, one check-in spot is reserved for newcomers, and floor support is open to everyone. Suggested offers use waiting time among eligible applicants who chose that role.</p>
-    <p class="muted">The applicant list shows every application, including roles the volunteer qualifies for but did not choose. Shift dropdowns show only applicants who qualify, chose that role, and are available.</p>
-    ${applicantRows}</section></div></div>`;
+    <section class="card"><h2>All volunteers</h2>
+    <p class="muted">Review each volunteer’s event history and role choices. Use a shift dropdown to invite an eligible volunteer. They can accept or decline.</p>
+    ${applicantRows}</section>
+    <section class="card"><div data-widget="scan"></div><div id="passport-scan-preview" class="passport-scan-preview"></div></section></div></div>`;
 }
 
 function verificationForm(role, shift) {
@@ -759,7 +787,9 @@ workspace.addEventListener('submit', submit => {
   submit.preventDefault();
   const fields = new FormData(form);
   if (offerRole) {
-    const id = offer(offerRole, fields.get('applicant'));
+    const preferred = fields.get('applicant');
+    if (view !== 'organiser' || !preferred) return;
+    const id = offer(offerRole, preferred);
     if (id) announce(people[id].name + ' was offered the shift.');
     return;
   }
