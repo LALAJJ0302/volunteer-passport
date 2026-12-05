@@ -142,7 +142,7 @@ function OrganiserPanel({ state, dispatch, onVerify }) {
   </section>;
 }
 
-function VolunteerPanel({ state, dispatch }) {
+function VolunteerPanel({ state, dispatch, showDemoPassport }) {
   const { phase, buddy, arrivedLate, waiting, briefed, passCode, result } = state;
   const needsBriefing = phase === 'briefing' || (phase === 'late' && waiting && !briefed);
   const points = scoreRules.completion + (arrivedLate ? 0 : scoreRules.punctuality);
@@ -159,8 +159,8 @@ function VolunteerPanel({ state, dispatch }) {
         <div className="credit-bottom"><strong>{buddy}</strong><span className="credit-chip" aria-hidden="true" /></div>
       </section>
       <p><strong>✦ Hacks of Kindness stamp</strong> · {event.hours} verified hours</p>
-      <button className="btn" data-action="profile-pick"
-        data-value={Object.keys(people).find(id => people[id].name === buddy)}>View Volunteer Passport</button>
+      {showDemoPassport && <button className="btn" data-action="profile-pick"
+        data-value={Object.keys(people).find(id => people[id].name === buddy)}>View demo volunteer Passport</button>}
     </>;
   } else {
     content = <>
@@ -187,7 +187,7 @@ function VolunteerPanel({ state, dispatch }) {
   </section>;
 }
 
-function ShiftMissions({ onVerify, volunteer, onSelectVolunteer }) {
+function ShiftMissions({ onVerify, volunteer, onPracticeComplete }) {
   const [state, send] = useReducer(missionReducer, null, initialMission);
   const dispatch = (type, detail = {}) => send({ type, ...detail });
   const [practiceVolunteer, setPracticeVolunteer] = useState(null);
@@ -197,17 +197,12 @@ function ShiftMissions({ onVerify, volunteer, onSelectVolunteer }) {
     <section className="mission-intro card" aria-labelledby="mission-intro-heading">
       <h2 id="mission-intro-heading">Play the volunteer briefing game</h2>
       <p>Get three stations ready for Hacks of Kindness. Route the queue, help a guest find step-free access and hand over catering to the backup.</p>
-      {!practice && <fieldset className="practice-character-picker">
-        <legend>Choose your volunteer</legend>
-        <div className="character-roster">
-          {Object.entries(people).map(([id, person]) => <button key={id} type="button" className="character-option"
-            aria-label={person.name} aria-pressed={id === volunteer} onClick={() => onSelectVolunteer(id)}>
-            <span className="pixel-avatar" aria-hidden="true">{avatarPixels(id).map((colour, index) =>
-              <i key={index} style={{ '--pixel': colour }} />)}</span>
-            <span>{person.name.split(' ')[0]}</span>
-          </button>)}
-        </div>
-      </fieldset>}
+      {!practice && <div className="practice-identity">
+        <span className="pixel-avatar" aria-hidden="true">{avatarPixels(volunteer).map((colour, index) =>
+          <i key={index} style={{ '--pixel': colour }} />)}</span>
+        <strong>{people[volunteer].name}</strong>
+        <button className="btn secondary" data-action="edit-profile">{people[volunteer].avatar ? 'Edit avatar' : 'Create my Passport'}</button>
+      </div>}
       <div className="actions">
         <button type="button" className="btn" aria-expanded={practice} aria-controls="doors-open-practice" onClick={() => { setPracticeVolunteer(practice ? null : volunteer); setPracticeResult(null); }}>
           {practice ? 'Close practice' : 'Play game now'}
@@ -219,22 +214,27 @@ function ShiftMissions({ onVerify, volunteer, onSelectVolunteer }) {
         {practice && (practiceResult ? <div className="doors-practice-result" role="status">
           <p><strong>Practice complete</strong> · {practiceResult.seconds}s · {practiceResult.mistakes} retries</p>
           <button type="button" className="btn secondary" onClick={() => setPracticeResult(null)}>Try again</button>
-        </div> : <DoorsOpen practice onPass={setPracticeResult} />)}
+        </div> : <DoorsOpen practice onPass={result => {
+          onPracticeComplete(practiceVolunteer, result);
+          setPracticeResult(result);
+        }} />)}
       </div>
-      <p className="muted">For the full demo, simulate a cancellation below, accept the offer, finish the game and check in. The organiser verifies the shift to award points and an event stamp.</p>
     </section>
+    <details className="mission-scenario">
+      <summary>Organiser demo scenario</summary>
     <div className="mission-toolbar"><p>The Sydney build day opened at 9:00 am with a 9:30 am briefing. The roster, floor plan and passes are simulated.</p>
       <a href={event.source} target="_blank" rel="noopener noreferrer">Official programme ↗</a>
       {state.best !== null && <span className="pill">Best clean run · {state.best}s</span>}
       <button className="btn secondary" onClick={() => dispatch('reset')}>Restart mission</button></div>
     <div className="mission-layout" data-mobile-first={state.phase !== 'ready' && state.phase !== 'late'}>
       <OrganiserPanel state={state} dispatch={dispatch} onVerify={onVerify} />
-      <VolunteerPanel state={state} dispatch={dispatch} />
+      <VolunteerPanel state={state} dispatch={dispatch} showDemoPassport={!people[volunteer].avatar} />
     </div>
+    </details>
   </div>;
 }
 
-export function mountShiftMissions(container, onVerify, onSelectVolunteer) {
+export function mountShiftMissions(container, onVerify, onPracticeComplete) {
   const root = createRoot(container);
-  return volunteer => root.render(<ShiftMissions onVerify={onVerify} volunteer={volunteer} onSelectVolunteer={onSelectVolunteer} />);
+  return volunteer => root.render(<ShiftMissions key={volunteer} onVerify={onVerify} volunteer={volunteer} onPracticeComplete={onPracticeComplete} />);
 }

@@ -4,14 +4,14 @@ import { people, events, roles, statusLabels, scoreRules, tiers, awards } from '
 import { EventDrill } from './event-drill.jsx';
 import { EventPass, issueEventCode, PassportQr, PassScanner, personalCodePrefix } from './event-pass.jsx';
 import { awardMedal, earnedMedals } from './award-medals.js';
-import { passportArcade } from './passport-arcade.js';
+import { avatar, avatarStyles, passportArcade } from './passport-arcade.js';
 import { mountShiftMissions } from './shift-missions.jsx';
 
 const storageKey = 'volunteer-passport-demo-v2';
 const workspace = document.querySelector('#workspace');
 const announcement = document.querySelector('#announcement');
 const eventSelect = document.querySelector('#event-select');
-const identity = document.querySelector('#identity');
+const sidebarProfile = document.querySelector('#sidebar-profile');
 const missionHost = document.createElement('div');
 let renderMission;
 const workspaceWidgets = [];
@@ -35,9 +35,15 @@ const pageInfo = {
 };
 const start = new URLSearchParams(location.search);
 let state = readState();
+if (state.personalProfile) {
+  const { id, name, avatar } = state.personalProfile;
+  people[id] = { name, avatar, daysWaiting: 0 };
+}
 const requestedView = start.get('view') === 'game' ? 'mission' : start.get('view');
 let view = Object.hasOwn(pageInfo, requestedView) ? requestedView : 'volunteer';
-let personId = Object.hasOwn(people, start.get('volunteer')) ? start.get('volunteer') : 'maya';
+const demoId = !state.personalProfile && Object.hasOwn(people, start.get('volunteer')) ? start.get('volunteer') : null;
+let personId = state.personalProfile?.id ?? demoId;
+let editingProfile = false;
 let eventId = 'community';
 
 function readState() {
@@ -146,17 +152,22 @@ function releaseShift(role, shift) {
     'Shift released. No eligible candidate is waiting.');
 }
 
-function announce(message = '') {
+function persist() {
   try {
     localStorage.setItem(storageKey, JSON.stringify(state));
   } catch {
     // Session state remains usable when local storage is unavailable.
   }
+}
+
+function announce(message = '') {
+  persist();
   render();
   announcement.textContent = message;
 }
 
 function setView(next) {
+  editingProfile = false;
   view = next;
   render();
   announcement.textContent = '';
@@ -179,10 +190,31 @@ function options(entries, current) {
   return entries.map(([key, label]) => `<option value="${key}"${key === current ? ' selected' : ''}>${safe(label)}</option>`).join('');
 }
 
+function profileSetup() {
+  const saved = state.personalProfile;
+  return `<section class="card profile-setup"><h2>${saved ? 'Edit your Passport' : 'Create your Volunteer Passport'}</h2>
+    <p>Choose a display name and an avatar. This demo saves your identity and practice history in this browser.</p>
+    <form data-personal-profile>
+      <label for="passport-display-name">Your name</label>
+      <input id="passport-display-name" name="name" maxlength="50" placeholder="Enter your name" value="${safe(saved?.name ?? '')}" required>
+      <fieldset><legend>Choose your avatar</legend><div class="character-roster">
+        ${Object.entries(avatarStyles).map(([id, style]) => `<label class="character-option">
+          <input type="radio" name="avatar" value="${id}" ${id === (saved?.avatar ?? 'alex') ? 'checked' : ''}>
+          ${avatar(id)}<span>${style}</span>
+        </label>`).join('')}
+      </div></fieldset>
+      <button class="btn" type="submit">${saved ? 'Save Passport' : 'Create Passport'}</button>
+    </form>
+  </section>`;
+}
+
 function render() {
   for (const widget of workspaceWidgets.splice(0)) widget.unmount();
   pendingApplicant = null;
   document.querySelector('.sidebar-bottom').hidden = view === 'mission';
+  sidebarProfile.innerHTML = personId
+    ? `<strong>${safe(people[personId].name)}</strong>${button('edit-profile', state.personalProfile ? 'Edit Passport' : 'Create my Passport', '', true)}`
+    : '';
   document.querySelectorAll('[data-action="view"]').forEach(item => {
     item.setAttribute('aria-pressed', String(item.dataset.value === view));
   });
@@ -208,7 +240,10 @@ function render() {
     }
   }
   eventSelect.innerHTML = options(Object.entries(events).map(([id, item]) => [id, item.title]), eventId);
-  identity.innerHTML = options(Object.entries(people).map(([id, item]) => [id, item.name]), personId);
+  if (editingProfile || (!personId && view !== 'organiser')) {
+    workspace.innerHTML = profileSetup() + (view === 'volunteer' && !editingProfile ? eventDiscovery() : '');
+    return;
+  }
   if (view === 'mission') {
     if (missionHost.parentElement !== workspace) workspace.replaceChildren(missionHost);
     if (!renderMission) {
@@ -220,9 +255,11 @@ function render() {
           role: 'buddy', hours: events.kindness.hours, onTime, eventName: events.kindness.title, stamp: true, rehearsal,
         };
         announce(name + ' earned a Hacks of Kindness stamp.');
-      }, id => {
-        personId = id;
-        render();
+      }, (id, result) => {
+        if (!Object.hasOwn(people, id)) return;
+        state.practiceRuns ??= {};
+        (state.practiceRuns[id] ??= []).push(result);
+        persist();
       });
     }
     renderMission(personId);
@@ -379,6 +416,8 @@ function awardsPage() {
 }
 
 function passportPage() {
+  const attempts = state.practiceRuns?.[personId] ?? [];
+  const latest = attempts.at(-1);
   const info = profile(personId);
   const nextTier = tiers.find(tier => tier.threshold > info.score);
   const progress = nextTier ? `<div class="tier-progress"><p>${nextTier.threshold - info.score} points to ${nextTier.name}</p>
@@ -406,9 +445,10 @@ function passportPage() {
       <p class="muted">Released shifts and unaccepted offers are excluded. Offers follow role eligibility and waiting time.</p>
     </details></section>
     <section class="card"><h2>Briefing game</h2>
+    ${latest ? `<p><strong>${attempts.length} practice ${attempts.length === 1 ? 'run' : 'runs'} completed</strong> · Latest: ${latest.seconds}s · ${latest.mistakes} retries</p>` : ''}
     ${state.missionStamps?.[personId]?.rehearsal
       ? `<p><strong>Doors Open complete</strong> · ${state.missionStamps[personId].rehearsal.seconds}s · ${state.missionStamps[personId].rehearsal.mistakes} retries</p>`
-      : '<p>Practise the Hacks of Kindness opening before your shift.</p>'}
+      : latest ? '' : '<p>Practise the Hacks of Kindness opening before your shift.</p>'}
     <div class="actions">${button('view', 'Open briefing game', 'mission')}${button('view', 'See awards & badges', 'awards', true)}</div>
     </section>
     <section class="card"><h2>Event history</h2>${historyMarkup(info.records)}</section>
@@ -511,7 +551,7 @@ function drillWidget() {
 
 function sharePassport() {
   const info = profile(personId);
-  const summary = { person: personId, events: info.records.map(record => record.eventName),
+  const summary = { person: personId, name: people[personId].name, events: info.records.map(record => record.eventName),
     roles: [...new Set(info.records.map(record => record.role))], score: info.score, hours: info.hours,
     awards: info.earned.map(award => award.id) };
   const url = new URL(location.href);
@@ -531,18 +571,21 @@ function showShared() {
   if (!data) return false;
   let summary;
   try { summary = JSON.parse(data); } catch { return false; }
-  if (!summary || !Object.hasOwn(people, summary.person) || !Array.isArray(summary.events) ||
+  if (!summary || !Array.isArray(summary.events) ||
       !Array.isArray(summary.roles) || !Array.isArray(summary.awards)) return false;
+  const name = Object.hasOwn(people, summary.person) ? people[summary.person].name :
+    typeof summary.name === 'string' ? summary.name.trim().slice(0, 50) : '';
+  if (!name) return false;
   const roleNames = summary.roles.filter(id => Object.hasOwn(roles, id)).map(id => roles[id].title);
   const earned = awards.filter(award => summary.awards.includes(award.id));
   document.body.classList.add('shared');
   document.querySelector('.sidebar').hidden = true;
   document.querySelector('#breadcrumb').textContent = 'Shared passport';
   document.querySelector('#page-icon').textContent = '▤';
-  document.querySelector('#event-title').textContent = people[summary.person].name;
+  document.querySelector('#event-title').textContent = name;
   document.querySelector('#event-time').textContent = 'Shared Volunteer Passport';
   const score = Number.isSafeInteger(summary.score) && summary.score >= 0 ? summary.score : 0;
-  workspace.innerHTML = `${creditCard(people[summary.person].name, score, tierFor(score))}
+  workspace.innerHTML = `${creditCard(name, score, tierFor(score))}
     <section class="card"><h2>Volunteer achievements</h2>
     <p><strong>${Number(summary.hours) || 0}</strong> volunteer hours</p>
     <p>${roleNames.map(name => pill(name)).join(' ')}</p>${earnedMedals(earned)}
@@ -563,9 +606,14 @@ document.addEventListener('click', click => {
   const shift = roster().assigned[value];
   switch (action) {
     case 'view': setView(value); break;
+    case 'edit-profile':
+      editingProfile = true;
+      render();
+      workspace.querySelector('#passport-display-name')?.focus();
+      break;
     case 'profile-pick':
       if (!Object.hasOwn(people, value)) return;
-      personId = value;
+      if (!state.personalProfile) personId = value;
       setView('passport');
       workspace.querySelector('#passport-name')?.focus();
       break;
@@ -578,7 +626,9 @@ document.addEventListener('click', click => {
       break;
     case 'reset':
       if (!window.confirm('Reset this browser’s demo records?')) return;
-      state = initialState(); personId = 'maya'; eventId = 'community'; view = 'volunteer'; announce('Demo reset.'); break;
+      if (state.personalProfile) delete people[state.personalProfile.id];
+      state = initialState(); personId = null; editingProfile = false;
+      eventId = 'community'; view = 'volunteer'; announce('Demo reset.'); break;
     case 'add-scanned-applicant':
       if (view !== 'organiser' || value !== pendingApplicant || roster().applicants.includes(value)) return;
       roster().applicants.push(value);
@@ -621,8 +671,7 @@ document.addEventListener('click', click => {
 });
 
 document.addEventListener('change', change => {
-  if (change.target === identity && Object.hasOwn(people, identity.value)) personId = identity.value;
-  else if (change.target === eventSelect && Object.hasOwn(events, eventSelect.value)) eventId = eventSelect.value;
+  if (change.target === eventSelect && Object.hasOwn(events, eventSelect.value)) eventId = eventSelect.value;
   else return;
   render();
   announcement.textContent = '';
@@ -630,6 +679,23 @@ document.addEventListener('change', change => {
 
 workspace.addEventListener('submit', submit => {
   const form = submit.target;
+  if (form.hasAttribute('data-personal-profile')) {
+    submit.preventDefault();
+    const fields = new FormData(form);
+    const name = fields.get('name').trim();
+    const avatar = fields.get('avatar');
+    if (!name || name.length > 50 || !Object.hasOwn(avatarStyles, avatar)) {
+      announcement.textContent = 'Enter your name and choose an avatar.';
+      return;
+    }
+    const id = state.personalProfile?.id ?? 'v' + crypto.randomUUID().replaceAll('-', '').slice(0, 12);
+    state.personalProfile = { id, name, avatar };
+    people[id] = { name, avatar, daysWaiting: 0 };
+    personId = id;
+    editingProfile = false;
+    announce('Your Volunteer Passport was saved.');
+    return;
+  }
   const { offer: offerRole, verify } = form.dataset;
   if (!offerRole && !verify) return;
   submit.preventDefault();
