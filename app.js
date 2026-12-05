@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { people, events, roles, statusLabels, scoreRules, tiers, awards } from './data.js';
 import { EventDrill } from './event-drill.jsx';
 import { EventPass, issueEventCode, PassScanner } from './event-pass.jsx';
+import { passportArcade } from './passport-arcade.js';
 import { mountShiftMissions } from './shift-missions.jsx';
 
 const storageKey = 'volunteer-passport-demo-v2';
@@ -25,7 +26,7 @@ const initialState = () => {
 };
 const pageInfo = {
   volunteer: { label: 'Volunteer', icon: '⌂' },
-  mission: { label: 'Shift Missions', title: 'Shift Missions', icon: '◇' },
+  mission: { label: 'Briefing game', title: 'Doors Open', icon: '◇' },
   awards: { label: 'Awards', title: 'Awards', icon: '☆' },
   passport: { label: 'Passport', title: 'Volunteer passport', icon: '▤' },
   organiser: { label: 'Organiser', title: 'Event operations', icon: '⊞' },
@@ -74,6 +75,10 @@ function recordList(id) {
   const current = Object.entries(state.rosters).flatMap(([key, item]) =>
     Object.entries(item.assigned).filter(([, shift]) => shift.person === id && shift.reward)
       .map(([role, shift]) => ({ ...shift.reward, role, gameScore: shift.gameScore, eventName: events[key].title })));
+  const stamp = state.missionStamps?.[id];
+  if (stamp && !current.some(record => record.eventName === stamp.eventName && record.role === stamp.role)) {
+    current.push(stamp);
+  }
   return [...past, ...current];
 }
 
@@ -177,7 +182,7 @@ function render() {
   document.querySelector('#event-title').textContent = page.title ?? event().title;
   const subtitle = document.querySelector('#event-time');
   if (view === 'mission') {
-    subtitle.textContent = 'AI Engineer Sydney · 7 December 2026 · Hilton Sydney';
+    subtitle.textContent = events.kindness.title + ' · ' + events.kindness.venue;
   } else if (view === 'passport' || view === 'awards') {
     subtitle.textContent = view === 'passport' ? 'Your verified volunteering record across events.' : 'Badges, tiers and the contributions that earn them.';
   } else {
@@ -197,7 +202,15 @@ function render() {
   if (view === 'mission') {
     if (missionHost.parentElement !== workspace) workspace.replaceChildren(missionHost);
     if (!missionMounted) {
-      mountShiftMissions(missionHost);
+      mountShiftMissions(missionHost, (name, onTime, rehearsal) => {
+        const id = Object.keys(people).find(key => people[key].name === name);
+        if (!id) return;
+        state.missionStamps ??= {};
+        state.missionStamps[id] ??= {
+          role: 'buddy', hours: events.kindness.hours, onTime, eventName: events.kindness.title, stamp: true, rehearsal,
+        };
+        announce(name + ' earned a Hacks of Kindness stamp.');
+      });
       missionMounted = true;
     }
     return;
@@ -294,28 +307,34 @@ function volunteerPage() {
     <section class="card"><h2>How places are offered</h2><ol class="list">
     <li>An experienced volunteer leads check-in.</li><li>One check-in place is reserved for a newcomer.</li>
     <li>Applicants for the open shift are ranked by Passport points, then by time spent waiting.</li></ol></section></div>
-    <div class="actions">${button('view', 'Try Shift Missions', 'mission', true)}</div>${eventDiscovery()}`;
+    <div class="actions">${button('view', 'Try Doors Open', 'mission', true)}</div>${eventDiscovery()}`;
 }
 
 function eventDiscovery() {
   const cards = Object.entries(events).filter(([, listing]) => listing.source).map(([id, listing]) =>
-    `<article class="card event-card"><span class="event-category">${listing.category}</span>
-      <h3>${safe(listing.title)}</h3><p>${safe(listing.when)}</p>
-      ${listing.venue ? `<p>${safe(listing.venue)}</p>` : ''}
-      <div class="event-links"><a href="${safe(listing.source)}" target="_blank" rel="noopener noreferrer">Official listing ↗</a>
-      ${id === eventId ? '<span class="muted">Current demo</span>' : button('scenario', 'Try demo roster', id, true)}</div></article>`);
+    `<article class="event-card" data-event="${safe(id)}">
+      <a class="event-preview" href="${safe(listing.source)}" target="_blank" rel="noopener noreferrer">
+        ${listing.cover ? `<div class="event-art"><span aria-hidden="true">${safe(listing.title)}</span>
+          <img src="${safe(listing.cover)}" alt="" loading="lazy" decoding="async"></div>` : ''}
+        <div class="event-title-row"><h3>${safe(listing.title)}</h3><span aria-hidden="true">↗</span></div>
+      </a>
+      <div class="event-card-details"><span class="event-category">${safe(listing.category)}</span>
+        <p>${safe(listing.when)}</p>${listing.venue ? `<p>${safe(listing.venue)}</p>` : ''}
+        <div class="event-links">${id === eventId ? '<span class="muted">Current demo</span>' : button('scenario', 'Try demo roster', id, true)}</div>
+      </div>
+    </article>`);
   return `<section class="event-discovery" aria-labelledby="event-discovery-title"><h2 id="event-discovery-title">Sydney event listings</h2>
-    <p class="muted">Public organiser listings found with Exa. Each demo roster uses sample shifts.</p>
+    <p class="muted">Open the organiser’s listing, or try a sample volunteer roster.</p>
     <div class="event-grid">${cards.join('')}</div></section>`;
 }
 
 function awardsPage() {
   const result = profile(personId);
-  return `<div class="columns"><section class="card"><div class="toolbar"><h2>Badge collection</h2>${pill(result.tier)}</div>
+  return `<div class="columns"><section class="card"><div class="toolbar"><h2>Badge collection · ${safe(people[personId].name)}</h2>${pill(result.tier)}</div>
     <p><strong class="stat">${result.score}</strong> Passport points across all events</p>
     <div class="awards-grid">${awards.map(award => {
       const count = Math.min(award.tally(result.records), award.goal);
-      return `<article class="badge"><strong>${award.icon} ${award.name}</strong><p>${award.description}</p>
+      return `<article class="badge" data-earned="${count >= award.goal}"><span class="medal-icon" aria-hidden="true">${award.icon}</span><strong>${award.name}</strong><p>${award.description}</p>
         ${pill(count >= award.goal ? 'Earned' : count + '/' + award.goal, count < award.goal)}</article>`;
     }).join('')}</div></section><section class="card"><h2>How to earn points</h2>
     <ul class="list"><li>+${scoreRules.completion} for a verified completed shift</li><li>+${scoreRules.punctuality} for arriving on time</li>
@@ -330,7 +349,7 @@ function passportPage() {
   const progress = nextTier ? `<div class="tier-progress"><p>${nextTier.threshold - info.score} points to ${nextTier.name}</p>
     <progress max="${nextTier.threshold}" value="${info.score}" aria-label="Progress to ${nextTier.name}"></progress></div>`
     : '<p class="muted">Highest tier earned</p>';
-  return `<div class="passport-layout"><div class="stack">
+  return `${passportArcade(personId, info, safe)}<div class="passport-layout"><div class="stack">
     ${creditCard(people[personId].name, info.score, info.tier)}
     ${progress}
     ${passportEventPass()}
@@ -340,6 +359,12 @@ function passportPage() {
     <p class="muted">Create a snapshot of your completed roles, points and badges.</p>
     ${button('share', 'Create shareable Passport link', '', true)}<div id="share-output"></div></section>
     </div><div class="stack">
+    <section class="card"><h2>Briefing game</h2>
+    ${state.missionStamps?.[personId]?.rehearsal
+      ? `<p><strong>Doors Open complete</strong> · ${state.missionStamps[personId].rehearsal.seconds}s · ${state.missionStamps[personId].rehearsal.mistakes} retries</p>`
+      : '<p>Practise the Hacks of Kindness opening before your shift.</p>'}
+    <div class="actions">${button('view', 'Open briefing game', 'mission')}${button('view', 'See awards & badges', 'awards', true)}</div>
+    </section>
     <section class="card"><h2>Event history</h2>${historyMarkup(info.records)}</section>
     <section class="card passport-meta"><div><h2>Skills and badges</h2>
     <p>${info.skills.length ? info.skills.map(skill => pill(skill)).join(' ') : 'Skills appear after your first verified shift.'}</p>
@@ -369,7 +394,7 @@ function creditCard(name, score, tier) {
 function historyMarkup(records) {
   return records.length ? records.slice().reverse().map(record =>
     `<div class="row"><div><strong>${safe(record.eventName)}</strong><small>${roles[record.role].title} · ${record.hours} hours</small></div>
-    ${pill('+' + credit(record) + ' points')}</div>`).join('') : '<p class="muted">No verified shifts yet.</p>';
+    ${record.stamp ? '<span class="event-stamp">✦ Event stamp</span>' : ''}${pill('+' + credit(record) + ' points')}</div>`).join('') : '<p class="muted">No verified shifts yet.</p>';
 }
 
 function legacyBriefingHistory(id, info) {
@@ -477,6 +502,10 @@ function showShared() {
   return true;
 }
 
+workspace.addEventListener('error', event => {
+  if (event.target.matches('.event-art img')) event.target.hidden = true;
+}, true);
+
 document.addEventListener('click', click => {
   const control = click.target.closest('button[data-action]');
   if (!control) return;
@@ -484,6 +513,12 @@ document.addEventListener('click', click => {
   const shift = roster().assigned[value];
   switch (action) {
     case 'view': setView(value); break;
+    case 'profile-pick':
+      if (!Object.hasOwn(people, value)) return;
+      personId = value;
+      setView('passport');
+      workspace.querySelector('[data-action="profile-pick"][aria-pressed="true"]')?.focus({ preventScroll: true });
+      break;
     case 'scenario':
       if (!Object.hasOwn(events, value)) return;
       eventId = value;

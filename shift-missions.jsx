@@ -1,17 +1,17 @@
-import React, { useReducer } from 'react';
+import React, { useReducer, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { events, people, roles, scoreRules, tiers } from './data.js';
-import { EventDrill } from './event-drill.jsx';
+import { DoorsOpen } from './doors-open.jsx';
 import { EventPass, issueEventCode, PassScanner } from './event-pass.jsx';
 import './shift-missions.css';
 
 const lead = people.alex.name;
 const startingBuddy = people.sam.name;
-const waitlist = [people.maya.name, 'Riley Brooks'];
-const event = events.engineer;
+const waitlist = [people.maya.name, people.riley.name];
+const event = events.kindness;
 const buddyRole = roles.buddy;
 const briefingTime = event.time;
-const lateTime = '8:20 am';
+const lateTime = '9:10 am';
 
 function initialMission(best = null) {
   return {
@@ -59,8 +59,8 @@ function missionReducer(state, action) {
       const best = result.mistakes === 0 ? Math.min(state.best ?? Infinity, result.seconds) : state.best;
       const passed = { briefed: true, result, best, passCode: action.passCode };
       if (state.phase === 'briefing') return update(state, { ...passed, phase: 'confirmed' },
-        state.buddy + ' passed the skills relay. Check-in is fully covered.');
-      return update(state, passed, state.buddy + ' passed the skills relay. Waiting for arrival.');
+        state.buddy + ' passed the Doors Open rehearsal. Check-in is fully covered.');
+      return update(state, passed, state.buddy + ' passed the Doors Open rehearsal. Waiting for arrival.');
     }
     case 'decline':
       return state.phase === 'offered' ? inviteNext(state, state.buddy + ' declined the offer.') : state;
@@ -109,7 +109,7 @@ function readyToScan(state) {
   return state.phase === 'confirmed' || (state.phase === 'late' && state.waiting && state.briefed);
 }
 
-function OrganiserPanel({ state, dispatch }) {
+function OrganiserPanel({ state, dispatch, onVerify }) {
   function scan(code) {
     if (code !== state.passCode || !readyToScan(state)) return 'This code does not match the active event pass.';
     dispatch('check-in', { code });
@@ -130,7 +130,10 @@ function OrganiserPanel({ state, dispatch }) {
       </div>
     </div>}
     {readyToScan(state) && <PassScanner onScan={scan} />}
-    {state.phase === 'arrived' && <button className="btn" onClick={() => dispatch('verify')}>Verify completed shift</button>}
+    {state.phase === 'arrived' && <button className="btn" onClick={() => {
+      onVerify(state.buddy, !state.arrivedLate, state.result);
+      dispatch('verify');
+    }}>Verify completed shift</button>}
     <div className="mission-activity">
       <h3>Activity log</h3>
       <ol>{state.history.slice().reverse().map(entry => <li key={entry}>{entry}</li>)}</ol>
@@ -145,7 +148,7 @@ function VolunteerPanel({ state, dispatch }) {
   const tier = tiers.findLast(item => points >= item.threshold)?.name ?? 'Getting started';
   let content;
   if (phase === 'ready' || phase === 'vacant') {
-    content = <><h3>{phase === 'ready' ? 'Waiting for an offer' : 'No pending offer'}</h3>
+    content = <><h3>{phase === 'ready' ? 'Waiting for a shift offer' : 'No pending offer'}</h3>
       <p>{phase === 'ready' ? 'If a space opens up, the next eligible volunteer will see an offer here.' : 'The organiser’s roster still shows the uncovered place.'}</p></>;
   } else if (phase === 'verified') {
     content = <>
@@ -154,7 +157,9 @@ function VolunteerPanel({ state, dispatch }) {
         <div className="credit-score"><small>Passport points</small><strong>{points}</strong></div>
         <div className="credit-bottom"><strong>{buddy}</strong><span className="credit-chip" aria-hidden="true" /></div>
       </section>
-      <p><strong>✦ First Shift</strong> · {event.hours} verified hours</p>
+      <p><strong>✦ Hacks of Kindness stamp</strong> · {event.hours} verified hours</p>
+      <button className="btn" data-action="profile-pick"
+        data-value={Object.keys(people).find(id => people[id].name === buddy)}>View Roo Passport</button>
     </>;
   } else {
     content = <>
@@ -162,15 +167,15 @@ function VolunteerPanel({ state, dispatch }) {
       <h3>{phase === 'offered' ? 'A check-in shift opened up' : buddyRole.title}</h3>
       <p><strong>{phase === 'late' ? lateTime : briefingTime}</strong> · {event.checkIn} · Meet {lead}</p>
       {phase === 'offered' && <div className="mission-phone-actions">
-        <button className="btn" onClick={() => dispatch('accept')}>Accept &amp; open skills relay</button>
+        <button className="btn" onClick={() => dispatch('accept')}>Accept &amp; rehearse</button>
         <button className="btn secondary" onClick={() => dispatch('late')}>I can arrive at {lateTime}</button>
         <button className="btn secondary" onClick={() => dispatch('decline')}>Decline offer</button>
       </div>}
       {['confirmed', 'arrived'].includes(phase) && <ul className="checks">{buddyRole.duties.map(task => <li key={task}>{task}</li>)}</ul>}
       {phase === 'late' && <p>{waiting ? 'The organiser is waiting for you.' : 'The organiser is reviewing your later arrival time.'}</p>}
-      {needsBriefing && <EventDrill key={buddy} event={event}
+      {needsBriefing && <DoorsOpen key={buddy}
         onPass={result => dispatch('complete-briefing', { result, passCode: issueEventCode() })} />}
-      {briefed && result && <p><strong>Relay completed</strong> · {result.seconds}s · {result.mistakes} retries</p>}
+      {briefed && result && <p><strong>Rehearsal complete</strong> · {result.seconds}s · {result.mistakes} retries</p>}
       {passCode && <EventPass name={buddy} role={buddyRole.title} event={event} code={passCode} checkedIn={phase === 'arrived'} />}
       {phase === 'arrived' && <p>The organiser can now verify your service.</p>}
     </>;
@@ -181,21 +186,40 @@ function VolunteerPanel({ state, dispatch }) {
   </section>;
 }
 
-function ShiftMissions() {
+function ShiftMissions({ onVerify }) {
   const [state, send] = useReducer(missionReducer, null, initialMission);
   const dispatch = (type, detail = {}) => send({ type, ...detail });
+  const [practice, setPractice] = useState(false);
+  const [practiceResult, setPracticeResult] = useState(null);
   return <div className="mission">
-    <div className="mission-toolbar"><p>Practise a volunteer check-in handover using the public conference programme. The roster and passes are simulated.</p>
-      <a href={event.programme} target="_blank" rel="noopener noreferrer">Official programme ↗</a>
+    <section className="mission-intro card" aria-labelledby="mission-intro-heading">
+      <h2 id="mission-intro-heading">Play the volunteer briefing game</h2>
+      <p>Get three stations ready for Hacks of Kindness. Route the queue, help a guest find step-free access and hand over catering to the backup.</p>
+      <div className="actions">
+        <button type="button" className="btn" aria-expanded={practice} aria-controls="doors-open-practice" onClick={() => { setPractice(value => !value); setPracticeResult(null); }}>
+          {practice ? 'Close practice' : 'Play game now'}
+        </button>
+        <button type="button" className="btn secondary" data-action="view" data-value="awards">See awards &amp; badges</button>
+      </div>
+      <div id="doors-open-practice" hidden={!practice}>
+        {practice && (practiceResult ? <div className="doors-practice-result" role="status">
+          <p><strong>Practice complete</strong> · {practiceResult.seconds}s · {practiceResult.mistakes} retries</p>
+          <button type="button" className="btn secondary" onClick={() => setPracticeResult(null)}>Try again</button>
+        </div> : <DoorsOpen practice onPass={setPracticeResult} />)}
+      </div>
+      <p className="muted">For the full demo, simulate a cancellation below, accept the offer, finish the game and check in. The organiser verifies the shift to award points and an event stamp.</p>
+    </section>
+    <div className="mission-toolbar"><p>The Sydney build day opened at 9:00 am with a 9:30 am briefing. The roster, floor plan and passes are simulated.</p>
+      <a href={event.source} target="_blank" rel="noopener noreferrer">Official programme ↗</a>
       {state.best !== null && <span className="pill">Best clean run · {state.best}s</span>}
       <button className="btn secondary" onClick={() => dispatch('reset')}>Restart mission</button></div>
-    <div className="mission-layout">
-      <OrganiserPanel state={state} dispatch={dispatch} />
+    <div className="mission-layout" data-mobile-first={state.phase !== 'ready' && state.phase !== 'late'}>
+      <OrganiserPanel state={state} dispatch={dispatch} onVerify={onVerify} />
       <VolunteerPanel state={state} dispatch={dispatch} />
     </div>
   </div>;
 }
 
-export function mountShiftMissions(container) {
-  createRoot(container).render(<ShiftMissions />);
+export function mountShiftMissions(container, onVerify) {
+  createRoot(container).render(<ShiftMissions onVerify={onVerify} />);
 }
