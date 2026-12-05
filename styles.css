@@ -371,3 +371,8 @@ body { background: var(--sidebar); }
 .practice-identity .pixel-avatar { width: 28px; }
 .sidebar-profile { display: grid; gap: .35rem; overflow-wrap: anywhere; }
 .mission-scenario > summary { cursor: pointer; font-weight: 700; margin-bottom: .8rem; }
+
+.role-choices p { margin-top: 0; }
+.role-choice small { display: block; }
+.role-choice:has(input:disabled) { color: var(--muted); }
+[data-role-error] { color: #9f2c16; font-weight: 650; }

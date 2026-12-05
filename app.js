@@ -123,13 +123,30 @@ function eligible(id, role) {
   return true;
 }
 
-function byWaiting(a, b) {
-  return people[b].daysWaiting - people[a].daysWaiting || a.localeCompare(b);
+const dayMs = 86_400_000;
+
+function waitingTime(id, now) {
+  const appliedAt = roster().roleApplications?.[id]?.appliedAt;
+  return Number.isFinite(appliedAt) ? Math.max(0, now - appliedAt) : people[id].daysWaiting * dayMs;
+}
+
+function sortByWaiting(ids) {
+  const now = Date.now();
+  return ids.slice().sort((a, b) => waitingTime(b, now) - waitingTime(a, now) || a.localeCompare(b));
+}
+
+function waitingLabel(id) {
+  const days = Math.floor(waitingTime(id, Date.now()) / dayMs);
+  return days ? days + (days === 1 ? ' day waiting' : ' days waiting') : 'Less than a day waiting';
+}
+
+function selectedRoles(id) {
+  return roster().roleApplications?.[id]?.roles ?? Object.keys(roles).filter(role => eligible(id, role));
 }
 
 function candidates(role, override = null) {
-  return roster().applicants.filter(id => id !== override && !roster().cancelled.includes(id) &&
-    !shiftFor(id) && eligible(id, role)).sort(byWaiting);
+  return sortByWaiting(roster().applicants.filter(id => id !== override && !roster().cancelled.includes(id) &&
+    !shiftFor(id) && eligible(id, role) && selectedRoles(id).includes(role)));
 }
 
 function offer(role, preferred) {
@@ -288,8 +305,8 @@ function scanWorkspacePass(code) {
     const info = profile(id);
     preview.innerHTML = `<h3>${safe(people[id].name)}</h3>
       <p>${info.records.length ? 'Returning volunteer' : 'Newcomer'} · Reliability: ${safe(info.reliability)}</p>
-      <p>Add to the applicant list for ${safe(event().title)}?</p>
-      ${button('add-scanned-applicant', 'Confirm and add applicant', id)}`;
+      <p>Confirm which roles the volunteer wants for ${safe(event().title)}.</p>
+      ${roleApplicationForm(id, { scanned: true })}`;
     return 'Passport found. Review the profile below.';
   }
   const entry = assignments().find(([, shift]) => shift.passCode && shift.passCode === code);
@@ -347,14 +364,34 @@ function roleCard(roleId, shift) {
     <ul class="checks">${role.duties.map(duty => `<li>${duty}</li>`).join('')}</ul>`;
 }
 
+function roleApplicationForm(id, { editing = false, scanned = false } = {}) {
+  const selected = editing ? selectedRoles(id) : [];
+  const descriptions = { lead: 'Requires recorded lead experience', buddy: 'Reserved for a first-time volunteer', floor: 'Open to all volunteers' };
+  const submitLabel = scanned ? 'Confirm and add applicant' : editing ? 'Save role choices' :
+    event().source ? 'Apply in demo' : 'Apply to volunteer';
+  return `<form data-role-application="${safe(id)}"${scanned ? ' data-scanned-applicant' : ''}>
+    <fieldset class="role-choices"><legend>Choose your roles</legend>
+    <p>Choose every role you’re willing to take.</p>
+    ${Object.entries(roles).map(([key, role]) => {
+      const qualifies = eligible(id, key);
+      return `<label class="option role-choice"><input type="checkbox" name="role" value="${key}"
+        ${qualifies ? (selected.includes(key) ? 'checked' : '') : 'disabled'}>
+        <span><strong>${safe(role.title)}</strong><small>${descriptions[key]}${qualifies ? '' : ' · Not eligible'}</small></span></label>`;
+    }).join('')}</fieldset>
+    <p data-role-error role="alert" hidden></p>
+    <button class="btn" type="submit">${submitLabel}</button>
+  </form>`;
+}
+
 function volunteerPage() {
   const entry = shiftFor(personId);
   let content = `<h2>Volunteer callout</h2><p>Help welcome guests, support the event floor or lead the check-in team.</p>
     <p>${Object.values(roles).length} shifts · Including a place reserved for a first-time volunteer</p>
-    ${button('apply', event().source ? 'Apply in demo' : 'Apply to volunteer')}`;
+    ${roleApplicationForm(personId)}`;
   if (roster().applicants.includes(personId)) {
     content = `<h2>Your application</h2>${pill('In the applicant pool', true)}
-      <p>Your organiser will send you a shift offer if a matching place is available. Your event status appears here.</p>`;
+      <p>You can receive an offer for a role you’ve chosen. You can update your choices while you wait.</p>
+      ${roleApplicationForm(personId, { editing: true })}`;
   }
   if (roster().cancelled.includes(personId)) content = '<h2>Shift released</h2><p>The place is available for the next eligible volunteer. Your existing points and badges stay with you.</p>';
   if (entry) {
@@ -377,7 +414,7 @@ function volunteerPage() {
   return `<div class="columns"><section class="card">${demoNote}${content}</section>
     <section class="card"><h2>How places are offered</h2><ol class="list">
     <li>An experienced volunteer leads check-in.</li><li>One check-in place is reserved for a newcomer.</li>
-    <li>Eligible applicants are offered each shift in waiting-time order.</li>
+    <li>Suggested offers follow waiting time among eligible applicants who chose the role.</li>
     <li>Reliability starts at New. First-time volunteers can apply for the reserved spot and open shifts.</li></ol></section></div>
     <div class="actions">${button('view', 'Try Doors Open', 'mission', true)}</div>${eventDiscovery()}`;
 }
@@ -502,7 +539,7 @@ function organiserPage() {
     const detail = shift ? `${people[shift.person].name} · ${safe(shift.reason || 'Shift offered')}` : 'Unfilled';
     let actions = '';
     if (!shift && remaining.length) {
-      const choices = remaining.map(id => [id, people[id].name + ' · ' + people[id].daysWaiting + ' days waiting']);
+      const choices = remaining.map(id => [id, people[id].name + ' · ' + waitingLabel(id)]);
       actions = `<form class="actions inline-form" data-offer="${id}"><select name="applicant" aria-label="Eligible applicant for ${role.title}">${options(choices)}</select>
         <button class="btn secondary" type="submit">Offer shift</button></form>`;
     }
@@ -516,12 +553,13 @@ function organiserPage() {
     return `<div class="row"><div><h3>${role.title}</h3><small>${detail}</small></div>
       ${pill(shift ? statusLabels[shift.status] : 'Open', !shift || pendingStatuses.includes(shift.status))}${actions}</div>`;
   }).join('');
-  const pool = roster().applicants.slice().sort(byWaiting);
+  const pool = sortByWaiting(roster().applicants);
   const applicantRows = pool.map(id => {
     const info = profile(id);
     const entry = shiftFor(id);
     const status = entry ? statusLabels[entry[1].status] : roster().cancelled.includes(id) ? 'Released' : 'Waiting';
-    return `<div class="row"><div><strong>${people[id].name}</strong><small>${info.records.length ? 'Returning' : 'Newcomer'} · ${people[id].daysWaiting} days waiting</small>
+    return `<div class="row"><div><strong>${people[id].name}</strong><small>${info.records.length ? 'Returning' : 'Newcomer'} · ${waitingLabel(id)}</small>
+      <small>Role choices · ${safe(selectedRoles(id).map(role => roles[role].title).join(', '))}</small>
       <small>Reliability · ${safe(info.reliability)}</small>
       ${info.skills.length ? `<small>${safe(info.skills.join(' · '))}</small>` : ''}</div>${pill(status, status === 'Waiting')}</div>`;
   }).join('');
@@ -531,7 +569,7 @@ function organiserPage() {
     ${shiftRows}</section><div class="stack">
     <section class="card"><div data-widget="scan"></div><div id="passport-scan-preview" class="passport-scan-preview"></div></section>
     <section class="card"><h2>Applicants by waiting time</h2>
-    <p class="muted">The lead requires experience, one check-in spot is reserved for newcomers, and floor support is open to everyone. Suggested offers use waiting time among eligible applicants.</p>
+    <p class="muted">The lead requires experience, one check-in spot is reserved for newcomers, and floor support is open to everyone. Suggested offers use waiting time among eligible applicants who chose that role.</p>
     <p class="muted">Reliability tiers summarise verified attendance. Everyone can receive an offer for a role they qualify for.</p>
     ${applicantRows}</section></div></div>`;
 }
@@ -629,14 +667,6 @@ document.addEventListener('click', click => {
       if (state.personalProfile) delete people[state.personalProfile.id];
       state = initialState(); personId = null; editingProfile = false;
       eventId = 'community'; view = 'volunteer'; announce('Demo reset.'); break;
-    case 'add-scanned-applicant':
-      if (view !== 'organiser' || value !== pendingApplicant || roster().applicants.includes(value)) return;
-      roster().applicants.push(value);
-      announce(people[value].name + ' was added to the applicant list.');
-      break;
-    case 'apply':
-      if (roster().applicants.includes(personId)) return;
-      roster().applicants.push(personId); announce('Application submitted.'); break;
     case 'initial-offers': {
       const offered = Object.keys(roles).map(role => offer(role)).filter(Boolean).length;
       announce(offered + (offered === 1 ? ' shift offer sent.' : ' shift offers sent.')); break;
@@ -694,6 +724,29 @@ workspace.addEventListener('submit', submit => {
     personId = id;
     editingProfile = false;
     announce('Your Volunteer Passport was saved.');
+    return;
+  }
+  if (form.hasAttribute('data-role-application')) {
+    submit.preventDefault();
+    const id = form.dataset.roleApplication;
+    const scanned = form.hasAttribute('data-scanned-applicant');
+    if (scanned ? view !== 'organiser' || id !== pendingApplicant : view !== 'volunteer' || id !== personId) return;
+    if (roster().cancelled.includes(id) || shiftFor(id)) return;
+    const requested = [...new Set(new FormData(form).getAll('role'))];
+    if (!requested.length || requested.some(role => !Object.hasOwn(roles, role) || !eligible(id, role))) {
+      const error = form.querySelector('[data-role-error]');
+      error.textContent = 'Choose at least one role you’re eligible for.';
+      error.hidden = false;
+      return;
+    }
+    const alreadyApplied = roster().applicants.includes(id);
+    roster().roleApplications ??= {};
+    const appliedAt = roster().roleApplications[id]?.appliedAt ??
+      Date.now() - (alreadyApplied ? people[id].daysWaiting * dayMs : 0);
+    roster().roleApplications[id] = { roles: requested, appliedAt };
+    if (!alreadyApplied) roster().applicants.push(id);
+    announce(scanned ? people[id].name + ' was added to the applicant list.' :
+      alreadyApplied ? 'Role choices updated. Your waiting time was kept.' : 'Application submitted.');
     return;
   }
   const { offer: offerRole, verify } = form.dataset;
