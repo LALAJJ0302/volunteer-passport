@@ -41,8 +41,8 @@ const roles = {
 };
 
 const statusLabels = {
-  offered: 'Awaiting game', confirmed: 'Confirmed', arrived: 'Checked in',
-  late: 'Running late', completed: 'Verified', cancelled: 'Released',
+  offered: 'Awaiting reply', confirmed: 'Confirmed', arrived: 'Checked in',
+  late: 'Running late', lateReply: 'Arrives after briefing', completed: 'Verified', cancelled: 'Released',
 };
 const scoreRules = { completion: 20, punctuality: 10, mentoring: 10, feedback: 5 };
 const tiers = [{ name: 'Bronze', threshold: 20 }, { name: 'Silver', threshold: 60 }, { name: 'Gold', threshold: 110 }];
@@ -53,21 +53,4 @@ const awards = [
   { id: 'hero', name: 'Event Hero', icon: '★', description: 'Receive positive organiser feedback on two verified shifts.', goal: 2, tally: records => records.filter(record => record.feedback).length },
 ];
 
-function questionSet(event, roleId) {
-  const role = roles[roleId];
-  return [
-    { prompt: 'The event is about to start. Where do you meet your team?',
-      options: ['Inside the main room when guests arrive', 'At the ' + event[role.location] + ' by ' + event.time, 'Outside the building after the event'],
-      correct: 1, lesson: 'Your team meets at the ' + event[role.location] + ' by ' + event.time + ' for the pre-event briefing.' },
-    roleId === 'floor'
-      ? { prompt: 'An attendee spots a blocked walkway. What do you do?',
-        options: ['Wait until pack-down', 'Ask attendees to find another entrance', 'Clear the route if safe and notify the floor lead'],
-        correct: 2, lesson: 'Clear the route when safe, then notify the floor lead so the area stays accessible.' }
-      : { prompt: 'A guest arrives and their name is missing from the list. What do you do?',
-        options: [roleId === 'lead' ? 'Check with the organiser and help the guest' : 'Ask the check-in lead to help', 'Turn the guest away immediately', 'Add them without checking'],
-        correct: 0, lesson: roleId === 'lead' ? 'Escalate the missing entry to the organiser and help the guest while it is checked.' : 'Ask your check-in lead to resolve the missing entry.' },
-    { prompt: 'You realise you cannot make your confirmed shift. What do you do?',
-      options: ['Wait until the event ends', 'Use Release my spot so the next eligible person can be offered it', 'Ask a friend to take the shift without telling anyone'],
-      correct: 1, lesson: 'Releasing the spot early gives the organiser time to bring in a replacement.' },
-  ];
-}
+export { people, events, roles, statusLabels, scoreRules, tiers, awards };

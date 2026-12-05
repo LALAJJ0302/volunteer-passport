@@ -1,10 +1,13 @@
-'use strict';
+import { people, events, roles, statusLabels, scoreRules, tiers, awards } from './data.js';
+import { mountShiftMissions } from './shift-missions.jsx';
 
 const storageKey = 'volunteer-passport-demo-v2';
 const workspace = document.querySelector('#workspace');
 const announcement = document.querySelector('#announcement');
 const eventSelect = document.querySelector('#event-select');
 const identity = document.querySelector('#identity');
+const missionHost = document.createElement('div');
+let missionMounted = false;
 const newRoster = () => ({ applicants: ['alex', 'sam', 'ellie', 'jordan', 'aria'], assigned: {}, cancelled: [], briefings: {} });
 const initialState = () => {
   const seeded = (person, role, onTime = true) =>
@@ -17,14 +20,15 @@ const initialState = () => {
 };
 const pageInfo = {
   volunteer: { label: 'Volunteer', icon: '⌂' },
-  game: { label: 'Game', title: 'Briefing game', icon: '◇' },
+  mission: { label: 'Shift Missions', title: 'Shift Missions', icon: '◇' },
   awards: { label: 'Awards', title: 'Awards', icon: '☆' },
   passport: { label: 'Passport', title: 'Volunteer passport', icon: '▤' },
   organiser: { label: 'Organiser', title: 'Event operations', icon: '⊞' },
 };
 const start = new URLSearchParams(location.search);
 let state = readState();
-let view = Object.hasOwn(pageInfo, start.get('view')) ? start.get('view') : 'volunteer';
+const requestedView = start.get('view') === 'game' ? 'mission' : start.get('view');
+let view = Object.hasOwn(pageInfo, requestedView) ? requestedView : 'volunteer';
 let personId = Object.hasOwn(people, start.get('volunteer')) ? start.get('volunteer') : 'maya';
 let eventId = 'community';
 
@@ -55,7 +59,7 @@ const event = () => events[eventId];
 const roster = () => state.rosters[eventId];
 const assignments = () => Object.entries(roster().assigned);
 const shiftFor = id => assignments().find(([, shift]) => shift.person === id);
-const activeStatuses = ['confirmed', 'late', 'arrived', 'completed'];
+const releasableStatuses = ['offered', 'confirmed', 'late', 'lateReply'];
 const coverageStatuses = ['confirmed', 'arrived', 'completed'];
 
 function recordList(id) {
@@ -107,8 +111,16 @@ function offer(role, preferred) {
   if (!available.includes(id)) return null;
   const reason = role === 'lead' ? 'Verified lead experience' : role === 'buddy' ? 'Reserved newcomer place' :
     preferred ? 'Organiser selected an eligible applicant' : 'Highest credit score, then longest waiting';
-  roster().assigned[role] = { person: id, status: 'offered', reason, game: { step: 0, firstTry: 0, missed: false } };
+  roster().assigned[role] = { person: id, status: 'offered', reason };
   return id;
+}
+
+function releaseShift(role, shift) {
+  roster().cancelled.push(shift.person);
+  delete roster().assigned[role];
+  const replacement = offer(role);
+  announce(replacement ? people[replacement].name + ' was offered the released shift.' :
+    'Shift released. No eligible candidate is waiting.');
 }
 
 function announce(message = '') {
@@ -145,6 +157,7 @@ function options(entries, current) {
 }
 
 function render() {
+  document.querySelector('.sidebar-bottom').hidden = view === 'mission';
   document.querySelectorAll('[data-action="view"]').forEach(item => {
     item.setAttribute('aria-pressed', String(item.dataset.value === view));
   });
@@ -153,7 +166,9 @@ function render() {
   document.querySelector('#page-icon').textContent = page.icon;
   document.querySelector('#event-title').textContent = page.title ?? event().title;
   const subtitle = document.querySelector('#event-time');
-  if (view === 'passport' || view === 'awards') {
+  if (view === 'mission') {
+    subtitle.textContent = 'Community AI Night · Check-in handover';
+  } else if (view === 'passport' || view === 'awards') {
     subtitle.textContent = view === 'passport' ? 'Your verified volunteering record across events.' : 'Badges, tiers and the contributions that earn them.';
   } else {
     const date = (view === 'volunteer' ? '' : event().title + ' · ') + event().when;
@@ -169,13 +184,21 @@ function render() {
   }
   eventSelect.innerHTML = options(Object.entries(events).map(([id, item]) => [id, item.title]), eventId);
   identity.innerHTML = options(Object.entries(people).map(([id, item]) => [id, item.name]), personId);
-  const pages = { volunteer: volunteerPage, game: gamePage, awards: awardsPage, passport: passportPage, organiser: organiserPage };
+  if (view === 'mission') {
+    if (missionHost.parentElement !== workspace) workspace.replaceChildren(missionHost);
+    if (!missionMounted) {
+      mountShiftMissions(missionHost);
+      missionMounted = true;
+    }
+    return;
+  }
+  const pages = { volunteer: volunteerPage, awards: awardsPage, passport: passportPage, organiser: organiserPage };
   workspace.innerHTML = pages[view]();
 }
 
 function roleCard(roleId, shift) {
   const role = roles[roleId];
-  return `<div class="toolbar"><h2>${role.title}</h2>${pill(statusLabels[shift.status], ['offered', 'late'].includes(shift.status))}</div>
+  return `<div class="toolbar"><h2>${role.title}</h2>${pill(statusLabels[shift.status], ['offered', 'late', 'lateReply'].includes(shift.status))}</div>
     <p><strong>${event().source ? 'Demo briefing at' : 'Meet at'} ${event().time}</strong> · ${event()[role.location]}</p>
     <p class="muted">Why you were offered this shift · ${safe(shift.reason || 'See the public selection rules.')}</p>
     <ul class="checks">${role.duties.map(duty => `<li>${duty}</li>`).join('')}</ul>`;
@@ -194,8 +217,11 @@ function volunteerPage() {
   if (entry) {
     const [role, shift] = entry;
     content = roleCard(role, shift);
-    if (shift.status === 'offered') content += `<p>Complete three short scenarios to confirm your place.</p>
-      <div class="actions">${button('view', 'Play the pre-event game', 'game')}${button('release', 'Release my spot', role, true)}</div>`;
+    if (shift.status === 'offered') content += `<div class="actions">${button('accept', 'Accept shift', role)}
+      ${button('late-reply', 'I can only arrive after briefing', role, true)}${button('release', 'Decline offer', role, true)}</div>`;
+    if (shift.status === 'lateReply') content += `<p>Opening coverage is still needed. ${shift.organiserWaiting ? 'The organiser is waiting for you.' : 'The organiser is reviewing your availability.'}</p>
+      <div class="actions">${shift.organiserWaiting ? button('arrive', 'Check in at the event', role) : ''}
+      ${button('release', 'Release my spot', role, true)}</div>`;
     if (['confirmed', 'late'].includes(shift.status)) content += `<div class="actions">${button('arrive', 'Check in at the event', role)}
       ${shift.status === 'confirmed' ? button('late', 'I’m running late', role, true) : ''}${button('release', 'Release my spot', role, true)}</div>`;
     if (shift.status === 'arrived') content += '<p>You’re checked in. The organiser can verify your service after the event.</p>';
@@ -206,7 +232,7 @@ function volunteerPage() {
     <section class="card"><h2>How places are offered</h2><ol class="list">
     <li>An experienced volunteer leads check-in.</li><li>One check-in place is reserved for a newcomer.</li>
     <li>Applicants for the open shift are ranked by Passport points, then by time spent waiting.</li></ol></section></div>
-    ${eventDiscovery()}`;
+    <div class="actions">${button('view', 'Try Shift Missions', 'mission', true)}</div>${eventDiscovery()}`;
 }
 
 function eventDiscovery() {
@@ -219,27 +245,6 @@ function eventDiscovery() {
   return `<section class="event-discovery" aria-labelledby="event-discovery-title"><h2 id="event-discovery-title">Sydney event listings</h2>
     <p class="muted">Public organiser listings found with Exa. Each demo roster uses sample shifts.</p>
     <div class="event-grid">${cards.join('')}</div></section>`;
-}
-
-function gamePage() {
-  const entry = shiftFor(personId);
-  if (!entry) return `<section class="card"><h2>Pre-event game</h2><p>A short scenario game unlocks when you receive a shift offer for this event.</p>
-    ${button('view', 'See your application', 'volunteer', true)}</section>`;
-  const [role, shift] = entry;
-  const scenes = questionSet(event(), role);
-  if (activeStatuses.includes(shift.status)) return `<div class="columns"><section class="card">
-    <h2>Game complete</h2>${pill('Shift confirmed')}<p>${Number.isInteger(shift.gameScore) ? 'First-try score · ' + shift.gameScore + '/' + scenes.length : 'Briefing completed'}.</p>
-    <p>You’re ready for your ${roles[role].title.toLowerCase()} shift.</p>${button('view', 'Back to my shift', 'volunteer')}</section>
-    <section class="card">${roleCard(role, shift)}</section></div>`;
-  const progress = shift.game || { step: 0, firstTry: 0, missed: false };
-  const scene = scenes[progress.step];
-  return `<div class="columns"><section class="card"><div class="toolbar"><h2>Pre-event game</h2>${pill('Scenario ' + (progress.step + 1) + ' of ' + scenes.length)}</div>
-    <progress max="${scenes.length}" value="${progress.step}" aria-label="Scenarios completed"></progress>
-    <form id="game-form"><fieldset><legend>${safe(scene.prompt)}</legend>
-    ${scene.options.map((text, index) => `<label class="option"><input type="radio" name="answer" value="${index}" required> ${safe(text)}</label>`).join('')}</fieldset>
-    <button class="btn" type="submit">${progress.step === scenes.length - 1 ? 'Finish game and confirm' : 'Check answer'}</button></form>
-    <p class="muted">Wrong answers explain what to do and can be retried. Your first-try score is saved in your Passport.</p></section>
-    <section class="card">${roleCard(role, shift)}</section></div>`;
 }
 
 function awardsPage() {
@@ -276,7 +281,7 @@ function passportPage() {
     <section class="card passport-meta"><div><h2>Skills and badges</h2>
     <p>${info.skills.length ? info.skills.map(skill => pill(skill)).join(' ') : 'Skills appear after your first verified shift.'}</p>
     <p>${info.earned.length ? info.earned.map(award => pill(award.icon + ' ' + award.name)).join(' ') : 'Your earned awards will appear here.'}</p></div>
-    <div><h3>Briefing game history</h3>${gameHistory(personId, info)}</div></section></div></div>`;
+    ${legacyBriefingHistory(personId, info)}</section></div></div>`;
 }
 
 function creditCard(name, score, tier) {
@@ -293,7 +298,7 @@ function historyMarkup(records) {
     ${pill('+' + credit(record) + ' points')}</div>`).join('') : '<p class="muted">No verified shifts yet.</p>';
 }
 
-function gameHistory(id, info) {
+function legacyBriefingHistory(id, info) {
   const entries = new Map(info.records.filter(record => Number.isInteger(record.gameScore))
     .map(record => [record.eventName, record.gameScore]));
   for (const [key, item] of Object.entries(state.rosters)) {
@@ -301,7 +306,7 @@ function gameHistory(id, info) {
     const score = item.briefings?.[id] ?? shift?.gameScore;
     if (Number.isInteger(score)) entries.set(events[key].title, score);
   }
-  return entries.size ? `<ul class="list">${Array.from(entries, ([name, score]) => `<li>${safe(name)} · ${score}/3 first try</li>`).join('')}</ul>` : '<p class="muted">Complete a pre-event game to record your first score.</p>';
+  return entries.size ? `<div><h3>Past briefings</h3><ul class="list">${Array.from(entries, ([name, score]) => `<li>${safe(name)} · ${score}/3 first try</li>`).join('')}</ul></div>` : '';
 }
 
 function organiserPage() {
@@ -316,9 +321,15 @@ function organiserPage() {
       actions = `<form class="actions inline-form" data-offer="${id}"><select name="applicant" aria-label="Eligible applicant for ${role.title}">${options(choices)}</select>
         <button class="btn secondary" type="submit">Offer shift</button></form>`;
     }
+    if (shift?.status === 'lateReply') {
+      actions = `<div class="actions">
+        ${shift.organiserWaiting ? pill('Waiting for arrival', true) : button('wait-for-late', 'Wait for volunteer', id, true)}
+        ${remaining.length ? button('replace-late', 'Offer to next candidate', id) : ''}
+      </div>`;
+    }
     if (shift?.status === 'arrived') actions = verificationForm(id, shift);
     return `<div class="row"><div><h3>${role.title}</h3><small>${detail}</small></div>
-      ${pill(shift ? statusLabels[shift.status] : 'Open', !shift || ['offered', 'late'].includes(shift.status))}${actions}</div>`;
+      ${pill(shift ? statusLabels[shift.status] : 'Open', !shift || ['offered', 'late', 'lateReply'].includes(shift.status))}${actions}</div>`;
   }).join('');
   const pool = roster().applicants.slice().sort((a, b) => profile(b).score - profile(a).score || people[b].daysWaiting - people[a].daysWaiting);
   const applicantRows = pool.map(id => {
@@ -412,19 +423,30 @@ document.addEventListener('click', click => {
       const offered = Object.keys(roles).map(role => offer(role)).filter(Boolean).length;
       announce(offered + (offered === 1 ? ' shift offer sent.' : ' shift offers sent.')); break;
     }
-    case 'release': {
-      if (shift?.person !== personId || !['offered', 'confirmed', 'late'].includes(shift.status)) return;
-      roster().cancelled.push(personId);
-      delete roster().assigned[value];
-      const replacement = offer(value);
-      announce(replacement ? people[replacement].name + ' was offered the released shift.' : 'Shift released. No eligible candidate is waiting.');
-      break;
-    }
+    case 'accept':
+      if (shift?.person !== personId || shift.status !== 'offered') return;
+      shift.status = 'confirmed';
+      announce('Shift accepted. Your organiser can see that this place is covered.'); break;
+    case 'late-reply':
+      if (shift?.person !== personId || shift.status !== 'offered') return;
+      shift.status = 'lateReply'; shift.wasLate = true;
+      announce('The organiser can see that you’ll arrive after briefing.'); break;
+    case 'wait-for-late':
+      if (view !== 'organiser' || shift?.status !== 'lateReply' || shift.organiserWaiting) return;
+      shift.organiserWaiting = true;
+      announce('The organiser will wait. Opening coverage remains unfilled until check-in.'); break;
+    case 'replace-late':
+      if (view !== 'organiser' || shift?.status !== 'lateReply' || !candidates(value).length) return;
+      releaseShift(value, shift); break;
+    case 'release':
+      if (shift?.person !== personId || !releasableStatuses.includes(shift.status)) return;
+      releaseShift(value, shift); break;
     case 'late':
       if (shift?.person !== personId || shift.status !== 'confirmed') return;
       shift.status = 'late'; shift.wasLate = true; announce('The organiser can see that you’re running late.'); break;
     case 'arrive':
-      if (shift?.person !== personId || !['confirmed', 'late'].includes(shift.status)) return;
+      if (shift?.person !== personId || (!['confirmed', 'late'].includes(shift.status) &&
+          !(shift.status === 'lateReply' && shift.organiserWaiting))) return;
       shift.status = 'arrived'; announce('You’re checked in.'); break;
     case 'share': sharePassport(); break;
   }
@@ -455,29 +477,6 @@ workspace.addEventListener('submit', submit => {
     shift.reward = { hours: event().hours, onTime: fields.has('onTime'), mentored: fields.has('mentored'), feedback: fields.has('feedback') };
     announce(people[shift.person].name + ' earned ' + credit(shift.reward) + ' points.');
     return;
-  }
-  if (form.id !== 'game-form') return;
-  const entry = shiftFor(personId);
-  if (!entry || entry[1].status !== 'offered') return;
-  const [role, shift] = entry;
-  const progress = shift.game ??= { step: 0, firstTry: 0, missed: false };
-  const scenes = questionSet(event(), role);
-  const scene = scenes[progress.step];
-  if (fields.get('answer') !== String(scene.correct)) {
-    progress.missed = true;
-    announce(scene.lesson + ' Try again.');
-    return;
-  }
-  if (!progress.missed) progress.firstTry += 1;
-  progress.step += 1;
-  progress.missed = false;
-  if (progress.step === scenes.length) {
-    shift.status = 'confirmed';
-    shift.gameScore = progress.firstTry;
-    (roster().briefings ??= {})[personId] = shift.gameScore;
-    announce('Game complete. Your shift is confirmed.');
-  } else {
-    announce('Correct. ' + scene.lesson);
   }
 });
 

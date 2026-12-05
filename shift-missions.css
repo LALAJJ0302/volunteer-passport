@@ -1,0 +1,55 @@
+.mission-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .7rem 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+.mission-toolbar p { margin: 0; color: var(--muted); }
+.mission-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.3rem;
+}
+.mission-dashboard > .btn { margin-top: 1rem; }
+.mission-coverage {
+  display: grid;
+  gap: .3rem;
+  margin: 1.1rem 0 .65rem;
+  padding: .9rem 1rem;
+  border-radius: 10px;
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.mission-coverage[data-covered="true"] { background: var(--success-soft); color: var(--success); }
+.mission-coverage strong { font-size: 2rem; line-height: 1; letter-spacing: -.065em; }
+.mission-coverage strong span { font-size: 1.2rem; }
+.mission-coverage-bar { display: flex; gap: .35rem; margin-top: .25rem; }
+.mission-coverage-bar span { flex: 1; height: 5px; border-radius: 5px; background: currentColor; }
+.mission-coverage[data-covered="false"] .mission-coverage-bar span:last-child { opacity: .19; }
+.mission-decision, .mission-activity { margin-top: 1rem; }
+.mission-activity { border-top: 1px solid var(--line); padding-top: 1rem; }
+.mission-activity ol { margin: .5rem 0 0; padding-left: 1.2rem; color: var(--muted); }
+.mission-activity li { padding-block: .23rem; }
+.mission-phone {
+  min-width: 0;
+  border: 1px solid #dddae8;
+  border-radius: 24px;
+  overflow: hidden;
+  background: var(--sidebar);
+  box-shadow: 0 12px 28px -22px #211739a6;
+}
+.mission-phone > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .3rem .7rem; padding: .9rem 1rem; border-bottom: 1px solid var(--line); }
+.mission-phone > header h2 { font-size: .95rem; margin: 0; }
+.mission-phone > header span { font-size: .8rem; color: var(--muted); }
+.mission-screen { display: grid; justify-items: start; gap: .58rem; min-height: 225px; padding: 1rem; }
+.mission-screen h3, .mission-screen p, .mission-screen ul { margin: 0; }
+.mission-screen p { color: var(--muted); }
+.mission-phone-actions { display: grid; gap: .45rem; width: 100%; margin-top: .4rem; }
+.mission-credit { aspect-ratio: auto; min-height: 180px; padding: 1rem; }
+.mission-credit .credit-score strong { font-size: 3rem; }
+@media (max-width: 850px) {
+  .mission-layout { grid-template-columns: minmax(0, 1fr); }
+}
