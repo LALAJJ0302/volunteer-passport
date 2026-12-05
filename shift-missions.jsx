@@ -1,20 +1,22 @@
-import React, { useReducer, useState } from 'react';
+import React, { useReducer } from 'react';
 import { createRoot } from 'react-dom/client';
-import { events, people, roles, scoreRules, tiers, briefingQuestions } from './data.js';
+import { events, people, roles, scoreRules, tiers } from './data.js';
+import { EventDrill } from './event-drill.jsx';
+import { EventPass, issueEventCode, PassScanner } from './event-pass.jsx';
 import './shift-missions.css';
 
 const lead = people.alex.name;
 const startingBuddy = people.sam.name;
 const waitlist = [people.maya.name, 'Riley Brooks'];
-const event = events.community;
+const event = events.engineer;
 const buddyRole = roles.buddy;
 const briefingTime = event.time;
-const lateTime = '5:50 pm';
-const questions = briefingQuestions(event, 'buddy');
+const lateTime = '8:20 am';
 
-function initialMission() {
+function initialMission(best = null) {
   return {
     phase: 'ready',
+    best,
     buddy: startingBuddy,
     remaining: waitlist,
     arrivedLate: false,
@@ -37,23 +39,29 @@ function inviteNext(state, message) {
     arrivedLate: false,
     waiting: false,
     briefed: false,
+    result: null,
+    passCode: null,
   }, message, buddy ? 'Offer sent to ' + buddy + ', the next eligible newcomer.' : 'No eligible volunteers remain. The shift is still open.');
 }
 
 function missionReducer(state, action) {
-  switch (action) {
+  switch (action.type) {
     case 'reset':
-      return initialMission();
+      return initialMission(state.best);
     case 'cancel':
       return state.phase === 'ready' ? inviteNext(state, state.buddy + ' cancelled the check-in shift.') : state;
     case 'accept':
       return state.phase === 'offered'
         ? update(state, { phase: 'briefing' }, state.buddy + ' accepted. Briefing check still pending.') : state;
-    case 'complete-briefing':
-      if (state.phase === 'briefing') return update(state, { phase: 'confirmed', briefed: true },
-        state.buddy + ' passed the briefing check. Check-in is fully covered.');
-      return state.phase === 'late' && state.waiting && !state.briefed
-        ? update(state, { briefed: true }, state.buddy + ' passed the briefing check. Waiting for arrival.') : state;
+    case 'complete-briefing': {
+      if (state.phase !== 'briefing' && !(state.phase === 'late' && state.waiting && !state.briefed)) return state;
+      const result = action.result;
+      const best = result.mistakes === 0 ? Math.min(state.best ?? Infinity, result.seconds) : state.best;
+      const passed = { briefed: true, result, best, passCode: action.passCode };
+      if (state.phase === 'briefing') return update(state, { ...passed, phase: 'confirmed' },
+        state.buddy + ' passed the skills relay. Check-in is fully covered.');
+      return update(state, passed, state.buddy + ' passed the skills relay. Waiting for arrival.');
+    }
     case 'decline':
       return state.phase === 'offered' ? inviteNext(state, state.buddy + ' declined the offer.') : state;
     case 'late':
@@ -66,8 +74,8 @@ function missionReducer(state, action) {
     case 'replace':
       return state.phase === 'late' ? inviteNext(state, 'The organiser moved to the next eligible volunteer.') : state;
     case 'check-in':
-      return state.phase === 'confirmed' || (state.phase === 'late' && state.waiting && state.briefed)
-        ? update(state, { phase: 'arrived' }, state.buddy + ' checked in.') : state;
+      return readyToScan(state) && action.code === state.passCode
+        ? update(state, { phase: 'arrived' }, state.buddy + ' checked in using the event pass.') : state;
     case 'verify':
       return state.phase === 'arrived'
         ? update(state, { phase: 'verified' }, 'The organiser verified the shift and awarded Passport points.') : state;
@@ -97,7 +105,16 @@ function Coverage({ state }) {
   </div>;
 }
 
+function readyToScan(state) {
+  return state.phase === 'confirmed' || (state.phase === 'late' && state.waiting && state.briefed);
+}
+
 function OrganiserPanel({ state, dispatch }) {
+  function scan(code) {
+    if (code !== state.passCode || !readyToScan(state)) return 'This code does not match the active event pass.';
+    dispatch('check-in', { code });
+    return '';
+  }
   return <section className="card mission-dashboard" aria-labelledby="mission-organiser-title">
     <div className="toolbar"><h2 id="mission-organiser-title">Organiser dashboard</h2><span className="pill">{event.title}</span></div>
     <Coverage state={state} />
@@ -112,6 +129,7 @@ function OrganiserPanel({ state, dispatch }) {
         {!state.waiting && <button className={'btn' + (state.remaining.length ? ' secondary' : '')} onClick={() => dispatch('wait')}>Wait for volunteer</button>}
       </div>
     </div>}
+    {readyToScan(state) && <PassScanner onScan={scan} />}
     {state.phase === 'arrived' && <button className="btn" onClick={() => dispatch('verify')}>Verify completed shift</button>}
     <div className="mission-activity">
       <h3>Activity log</h3>
@@ -120,40 +138,8 @@ function OrganiserPanel({ state, dispatch }) {
   </section>;
 }
 
-function KnowledgeCheck({ onPass }) {
-  const [step, setStep] = useState(0);
-  const [answer, setAnswer] = useState(null);
-  const [feedback, setFeedback] = useState('');
-  const question = questions[step];
-  function check(event) {
-    event.preventDefault();
-    if (answer !== question.answer) {
-      setFeedback(question.feedback + ' Try again.');
-      return;
-    }
-    if (step === questions.length - 1) {
-      onPass();
-      return;
-    }
-    setStep(step + 1);
-    setAnswer(null);
-    setFeedback('Correct. ' + question.feedback);
-  }
-  return <form className="mission-knowledge" onSubmit={check}>
-    <div className="toolbar"><h3>Briefing knowledge check</h3><span className="pill pending">Question {step + 1} of {questions.length}</span></div>
-    <fieldset>
-      <legend>{question.prompt}</legend>
-      {question.options.map((option, index) => <label className="option" key={option}>
-        <input type="radio" name="mission-answer" checked={answer === index} onChange={() => setAnswer(index)} required /> {option}
-      </label>)}
-    </fieldset>
-    {feedback && <p role="status">{feedback}</p>}
-    <button className="btn" type="submit">{step === questions.length - 1 ? 'Finish briefing check' : 'Check answer'}</button>
-  </form>;
-}
-
 function VolunteerPanel({ state, dispatch }) {
-  const { phase, buddy, arrivedLate, waiting, briefed } = state;
+  const { phase, buddy, arrivedLate, waiting, briefed, passCode, result } = state;
   const needsBriefing = phase === 'briefing' || (phase === 'late' && waiting && !briefed);
   const points = scoreRules.completion + (arrivedLate ? 0 : scoreRules.punctuality);
   const tier = tiers.findLast(item => points >= item.threshold)?.name ?? 'Getting started';
@@ -176,15 +162,16 @@ function VolunteerPanel({ state, dispatch }) {
       <h3>{phase === 'offered' ? 'A check-in shift opened up' : buddyRole.title}</h3>
       <p><strong>{phase === 'late' ? lateTime : briefingTime}</strong> · {event.checkIn} · Meet {lead}</p>
       {phase === 'offered' && <div className="mission-phone-actions">
-        <button className="btn" onClick={() => dispatch('accept')}>Accept &amp; start briefing check</button>
+        <button className="btn" onClick={() => dispatch('accept')}>Accept &amp; open skills relay</button>
         <button className="btn secondary" onClick={() => dispatch('late')}>I can arrive at {lateTime}</button>
         <button className="btn secondary" onClick={() => dispatch('decline')}>Decline offer</button>
       </div>}
       {['confirmed', 'arrived'].includes(phase) && <ul className="checks">{buddyRole.duties.map(task => <li key={task}>{task}</li>)}</ul>}
       {phase === 'late' && <p>{waiting ? 'The organiser is waiting for you.' : 'The organiser is reviewing your later arrival time.'}</p>}
-      {needsBriefing && <KnowledgeCheck key={buddy} onPass={() => dispatch('complete-briefing')} />}
-      {briefed && <span className="pill">Briefing passed</span>}
-      {(phase === 'confirmed' || (phase === 'late' && waiting && briefed)) && <button className="btn" onClick={() => dispatch('check-in')}>Check in at the event</button>}
+      {needsBriefing && <EventDrill key={buddy} event={event}
+        onPass={result => dispatch('complete-briefing', { result, passCode: issueEventCode() })} />}
+      {briefed && result && <p><strong>Relay completed</strong> · {result.seconds}s · {result.mistakes} retries</p>}
+      {passCode && <EventPass name={buddy} role={buddyRole.title} event={event} code={passCode} checkedIn={phase === 'arrived'} />}
       {phase === 'arrived' && <p>The organiser can now verify your service.</p>}
     </>;
   }
@@ -195,9 +182,12 @@ function VolunteerPanel({ state, dispatch }) {
 }
 
 function ShiftMissions() {
-  const [state, dispatch] = useReducer(missionReducer, undefined, initialMission);
+  const [state, send] = useReducer(missionReducer, null, initialMission);
+  const dispatch = (type, detail = {}) => send({ type, ...detail });
   return <div className="mission">
-    <div className="mission-toolbar"><p>Rehearse a cancellation and see how a volunteer’s reply changes the organiser’s roster.</p>
+    <div className="mission-toolbar"><p>Practise a volunteer check-in handover using the public conference programme. The roster and passes are simulated.</p>
+      <a href={event.programme} target="_blank" rel="noopener noreferrer">Official programme ↗</a>
+      {state.best !== null && <span className="pill">Best clean run · {state.best}s</span>}
       <button className="btn secondary" onClick={() => dispatch('reset')}>Restart mission</button></div>
     <div className="mission-layout">
       <OrganiserPanel state={state} dispatch={dispatch} />

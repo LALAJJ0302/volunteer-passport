@@ -17,7 +17,8 @@ const events = {
   engineer: {
     title: 'AI Engineer Sydney 2026', when: '7–8 December 2026 · Hilton Sydney',
     category: 'Conference', source: 'https://webdirections.org/ai-engineer/',
-    time: '8:30 am', checkIn: 'demo registration desk', floor: 'demo information desk', hours: 2,
+    programme: 'https://webdirections.org/ai-engineer/schedule/?schedule_view=list',
+    time: '7:45 am', checkIn: 'practice registration desk', floor: 'practice information desk', hours: 2,
   },
   koalas: {
     title: 'Build AI × NeurIPS: Koalas After Dark', when: 'Thursday 10 December 2026 · 6:00–10:00 pm AEDT',
@@ -53,27 +54,4 @@ const awards = [
   { id: 'hero', name: 'Event Hero', icon: '★', description: 'Receive positive organiser feedback on two verified shifts.', goal: 2, tally: records => records.filter(record => record.feedback).length },
 ];
 
-function briefingQuestions(event, role) {
-  const meetingPoint = event[roles[role].location];
-  const safetyOptions = role === 'floor'
-    ? ['Wait until pack-down', 'Keep the route clear if safe and notify the floor lead', 'Ask attendees to step over it']
-    : ['Send the guest straight through', 'Turn the guest away immediately', role === 'lead' ? 'Ask the organiser to check the booking' : 'Ask the check-in lead to check the booking'];
-  return [
-    {
-      prompt: 'Where should you meet your team?',
-      options: ['At the main entrance', 'At the ' + meetingPoint, 'In the staff room'],
-      answer: 1,
-      feedback: 'Your meeting point is the ' + meetingPoint + '.',
-    },
-    {
-      prompt: role === 'floor' ? 'A walkway is blocked. What should you do?' : 'A guest is missing from the check-in list. What should you do?',
-      options: safetyOptions,
-      answer: role === 'floor' ? 1 : 2,
-      feedback: role === 'floor'
-        ? 'Keep the route clear if safe and let the floor lead know.'
-        : 'Ask ' + (role === 'lead' ? 'the organiser' : 'your check-in lead') + ' to check the booking before admitting the guest.',
-    },
-  ];
-}
-
-export { people, events, roles, statusLabels, scoreRules, tiers, awards, briefingQuestions };
+export { people, events, roles, statusLabels, scoreRules, tiers, awards };

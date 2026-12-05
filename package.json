@@ -16,6 +16,8 @@
   "homepage": "https://github.com/LALAJJ0302/volunteer-passport#readme",
   "private": true,
   "dependencies": {
+    "jsqr": "1.4.0",
+    "qrcode": "1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

@@ -1,4 +1,8 @@
-import { people, events, roles, statusLabels, scoreRules, tiers, awards, briefingQuestions } from './data.js';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { people, events, roles, statusLabels, scoreRules, tiers, awards } from './data.js';
+import { EventDrill } from './event-drill.jsx';
+import { EventPass, issueEventCode, PassScanner } from './event-pass.jsx';
 import { mountShiftMissions } from './shift-missions.jsx';
 
 const storageKey = 'volunteer-passport-demo-v2';
@@ -8,6 +12,7 @@ const eventSelect = document.querySelector('#event-select');
 const identity = document.querySelector('#identity');
 const missionHost = document.createElement('div');
 let missionMounted = false;
+let workspaceWidget;
 const newRoster = () => ({ applicants: ['alex', 'sam', 'ellie', 'jordan', 'aria'], assigned: {}, cancelled: [], briefings: {} });
 const initialState = () => {
   const seeded = (person, role, onTime = true) =>
@@ -158,6 +163,10 @@ function options(entries, current) {
 }
 
 function render() {
+  if (workspaceWidget) {
+    workspaceWidget.unmount();
+    workspaceWidget = null;
+  }
   document.querySelector('.sidebar-bottom').hidden = view === 'mission';
   document.querySelectorAll('[data-action="view"]').forEach(item => {
     item.setAttribute('aria-pressed', String(item.dataset.value === view));
@@ -168,7 +177,7 @@ function render() {
   document.querySelector('#event-title').textContent = page.title ?? event().title;
   const subtitle = document.querySelector('#event-time');
   if (view === 'mission') {
-    subtitle.textContent = 'Community AI Night · Check-in handover';
+    subtitle.textContent = 'AI Engineer Sydney · 7 December 2026 · Hilton Sydney';
   } else if (view === 'passport' || view === 'awards') {
     subtitle.textContent = view === 'passport' ? 'Your verified volunteering record across events.' : 'Badges, tiers and the contributions that earn them.';
   } else {
@@ -195,6 +204,55 @@ function render() {
   }
   const pages = { volunteer: volunteerPage, awards: awardsPage, passport: passportPage, organiser: organiserPage };
   workspace.innerHTML = pages[view]();
+  mountWorkspaceWidget();
+}
+
+function passReady(shift) {
+  return ['confirmed', 'late'].includes(shift.status) ||
+    (shift.status === 'lateReply' && shift.organiserWaiting && shift.briefed);
+}
+
+function scanWorkspacePass(code) {
+  const entry = assignments().find(([, shift]) => shift.passCode && shift.passCode === code);
+  if (!entry) return 'This code does not match an event pass for the selected event.';
+  const [, shift] = entry;
+  if (!passReady(shift)) return 'This pass has already been checked in or is not ready.';
+  shift.status = 'arrived';
+  queueMicrotask(() => announce(people[shift.person].name + ' checked in using the event pass.'));
+  return '';
+}
+
+function mountWorkspaceWidget() {
+  const container = workspace.querySelector('[data-widget]');
+  if (!container) return;
+  const entry = shiftFor(personId);
+  const widget = container.dataset.widget;
+  let element;
+  if (widget === 'drill' && entry) {
+    const [role, shift] = entry;
+    element = createElement(EventDrill, {
+      event: event(),
+      role,
+      onPass(result) {
+        if (shift.status !== 'briefing' && !(shift.status === 'lateReply' && shift.organiserWaiting && !shift.briefed)) return;
+        shift.briefed = true;
+        shift.relay = result;
+        shift.passCode = issueEventCode();
+        if (shift.status === 'briefing') shift.status = 'confirmed';
+        queueMicrotask(() => announce('Skills relay completed. Your event pass is now in Passport.'));
+      },
+    });
+  } else if (widget === 'pass' && entry) {
+    const [role, shift] = entry;
+    element = createElement(EventPass, { name: people[personId].name, role: roles[role].title, event: event(),
+      code: shift.passCode, checkedIn: ['arrived', 'completed'].includes(shift.status) });
+  } else if (widget === 'scan') {
+    element = createElement(PassScanner, { onScan: scanWorkspacePass });
+  }
+  if (element) {
+    workspaceWidget = createRoot(container);
+    workspaceWidget.render(element);
+  }
 }
 
 function roleCard(roleId, shift) {
@@ -218,15 +276,15 @@ function volunteerPage() {
   if (entry) {
     const [role, shift] = entry;
     content = roleCard(role, shift);
-    if (shift.status === 'offered') content += `<div class="actions">${button('accept', 'Accept & start briefing check', role)}
+    if (shift.status === 'offered') content += `<div class="actions">${button('accept', 'Accept & open skills relay', role)}
       ${button('late-reply', 'I can only arrive after briefing', role, true)}${button('release', 'Decline offer', role, true)}</div>`;
-    if (shift.status === 'briefing') content += `${briefingForm(role)}
+    if (shift.status === 'briefing') content += `${drillWidget()}
       <div class="actions">${button('release', 'Release my spot', role, true)}</div>`;
     if (shift.status === 'lateReply') content += `<p>Opening coverage is still needed. ${shift.organiserWaiting ? 'The organiser is waiting for you.' : 'The organiser is reviewing your availability.'}</p>
-      ${shift.organiserWaiting && !shift.briefed ? briefingForm(role) : ''}
-      <div class="actions">${shift.organiserWaiting && shift.briefed ? button('arrive', 'Check in at the event', role) : ''}
+      ${shift.organiserWaiting && !shift.briefed ? drillWidget() : ''}
+      <div class="actions">${passReady(shift) ? button('view', 'Open event pass', 'passport') : ''}
       ${button('release', 'Release my spot', role, true)}</div>`;
-    if (['confirmed', 'late'].includes(shift.status)) content += `<div class="actions">${button('arrive', 'Check in at the event', role)}
+    if (['confirmed', 'late'].includes(shift.status)) content += `<div class="actions">${button('view', 'Open event pass', 'passport')}
       ${shift.status === 'confirmed' ? button('late', 'I’m running late', role, true) : ''}${button('release', 'Release my spot', role, true)}</div>`;
     if (shift.status === 'arrived') content += '<p>You’re checked in. The organiser can verify your service after the event.</p>';
     if (shift.status === 'completed') content += button('view', 'See earned rewards', 'awards');
@@ -275,6 +333,7 @@ function passportPage() {
   return `<div class="passport-layout"><div class="stack">
     ${creditCard(people[personId].name, info.score, info.tier)}
     ${progress}
+    ${passportEventPass()}
     <div class="metrics"><div><strong>${info.records.length}</strong><small>Verified shifts</small></div>
     <div><strong>${info.hours}</strong><small>Volunteer hours</small></div></div>
     <section class="card"><h2>Share your passport</h2>
@@ -286,6 +345,17 @@ function passportPage() {
     <p>${info.skills.length ? info.skills.map(skill => pill(skill)).join(' ') : 'Skills appear after your first verified shift.'}</p>
     <p>${info.earned.length ? info.earned.map(award => pill(award.icon + ' ' + award.name)).join(' ') : 'Your earned awards will appear here.'}</p></div>
     ${legacyBriefingHistory(personId, info)}</section></div></div>`;
+}
+
+function passportEventPass() {
+  const entry = shiftFor(personId);
+  if (!entry) return '';
+  const [role, shift] = entry;
+  if (['arrived', 'completed'].includes(shift.status) || (shift.passCode && passReady(shift))) {
+    return '<div data-widget="pass"></div>';
+  }
+  if (passReady(shift)) return button('issue-pass', 'Issue event pass', role);
+  return '';
 }
 
 function creditCard(name, score, tier) {
@@ -346,7 +416,7 @@ function organiserPage() {
   return `<div class="columns"><section class="card"><div class="toolbar"><h2>Live shift coverage</h2>${pill('Check-in ' + count + '/2 confirmed', count < 2)}</div>
     <p class="muted">Coverage counts confirmed, checked-in and verified shifts. Late arrivals are flagged for follow-up.</p>
     ${Object.keys(roles).some(role => !roster().assigned[role] && candidates(role).length) ? button('initial-offers', 'Send suggested offers') : ''}
-    ${shiftRows}</section><div class="stack"><section class="card"><h2>Ranked applicants</h2>
+    ${shiftRows}${assignments().some(([, shift]) => shift.passCode) ? '<div data-widget="scan"></div>' : ''}</section><div class="stack"><section class="card"><h2>Ranked applicants</h2>
     <p class="muted">Ranked by verified Passport points. Lead experience and the newcomer reservation determine who is eligible for those roles.</p>
     ${applicantRows}</section></div></div>`;
 }
@@ -360,14 +430,8 @@ function verificationForm(role, shift) {
     <button class="btn" type="submit">Verify shift and award points</button></fieldset></form>`;
 }
 
-function briefingForm(role) {
-  return `<form class="mission-knowledge" data-briefing="${role}">
-    <h3>Briefing knowledge check</h3>
-    ${briefingQuestions(event(), role).map((question, step) => `<fieldset><legend>${safe(question.prompt)}</legend>
-      ${question.options.map((option, index) => `<label class="option">
-        <input type="radio" name="briefing-${step}" value="${index}" required> ${safe(option)}</label>`).join('')}
-      </fieldset>`).join('')}
-    <p role="status" data-briefing-feedback></p><button class="btn" type="submit">Finish briefing check</button></form>`;
+function drillWidget() {
+  return '<div data-widget="drill"></div>';
 }
 
 function sharePassport() {
@@ -440,7 +504,7 @@ document.addEventListener('click', click => {
     case 'accept':
       if (shift?.person !== personId || shift.status !== 'offered') return;
       shift.status = 'briefing';
-      announce('Shift accepted. Complete the briefing check to confirm this place.'); break;
+      announce('Shift accepted. Complete the skills relay to unlock your pass.'); break;
     case 'late-reply':
       if (shift?.person !== personId || shift.status !== 'offered') return;
       shift.status = 'lateReply'; shift.wasLate = true;
@@ -458,10 +522,10 @@ document.addEventListener('click', click => {
     case 'late':
       if (shift?.person !== personId || shift.status !== 'confirmed') return;
       shift.status = 'late'; shift.wasLate = true; announce('The organiser can see that you’re running late.'); break;
-    case 'arrive':
-      if (shift?.person !== personId || (!['confirmed', 'late'].includes(shift.status) &&
-          !(shift.status === 'lateReply' && shift.organiserWaiting && shift.briefed))) return;
-      shift.status = 'arrived'; announce('You’re checked in.'); break;
+    case 'issue-pass':
+      if (shift?.person !== personId || !passReady(shift) || shift.passCode) return;
+      shift.passCode = issueEventCode();
+      announce('Event pass is ready.'); break;
     case 'share': sharePassport(); break;
   }
 });
@@ -475,26 +539,11 @@ document.addEventListener('change', change => {
 });
 
 workspace.addEventListener('submit', submit => {
-  submit.preventDefault();
   const form = submit.target;
+  const { offer: offerRole, verify } = form.dataset;
+  if (!offerRole && !verify) return;
+  submit.preventDefault();
   const fields = new FormData(form);
-  const { offer: offerRole, verify, briefing } = form.dataset;
-  if (briefing) {
-    const shift = roster().assigned[briefing];
-    if (shift?.person !== personId || (shift.status !== 'briefing' &&
-        !(shift.status === 'lateReply' && shift.organiserWaiting && !shift.briefed))) return;
-    const incorrect = briefingQuestions(event(), briefing).find((question, step) =>
-      fields.get('briefing-' + step) !== String(question.answer));
-    if (incorrect) {
-      form.querySelector('[data-briefing-feedback]').textContent = incorrect.feedback + ' Try again.';
-      return;
-    }
-    shift.briefed = true;
-    if (shift.status === 'briefing') shift.status = 'confirmed';
-    announce(shift.status === 'confirmed' ? 'Briefing passed. Your shift is confirmed.' :
-      'Briefing passed. Check in when you arrive.');
-    return;
-  }
   if (offerRole) {
     const id = offer(offerRole, fields.get('applicant'));
     if (id) announce(people[id].name + ' was offered the shift.');
