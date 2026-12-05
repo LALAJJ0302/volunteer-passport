@@ -1,26 +1,27 @@
 # Volunteer Passport
 
-A browser prototype for the Hacks of Kindness MLAI volunteering challenge. It shows role briefings, transparent shift allocation, waitlist coverage and verified volunteer recognition.
+A working hackathon prototype for MLAI volunteer onboarding, fair shift allocation and recognition across events.
 
-## Run locally
+## Run it
 
-Open `index.html` in Chrome, or serve this folder with `python3 -m http.server 8091 --bind 127.0.0.1` and visit http://127.0.0.1:8091. No build step, packages or credentials are required.
+Open `index.html` or run `python3 -m http.server 8091 --bind 127.0.0.1` and visit http://127.0.0.1:8091. The app uses plain HTML, CSS and JavaScript. It has no packages or API keys.
 
-## Demo
+## Demo walkthrough
 
-1. In **Organiser**, click **Send demo offers**. Alex is offered the check-in lead shift, Maya gets the newcomer spot and Jordan gets event floor support.
-2. In **Volunteer**, select Alex and confirm the briefing. Then select Maya and confirm hers. The correct choices are the foyer desk and asking the lead. Organiser check-in coverage is now 2/2.
-3. As Maya, release the spot. Sam automatically receives the next eligible offer in this demo. Coverage drops to 1/2 until Sam confirms.
-4. Select Sam, complete the briefing and check in. Switch to **Organiser** and verify Sam's shift. Sam's passport now shows a completion badge and two volunteer hours.
+1. In **Volunteer**, select **Maya Patel** and click **Apply to volunteer**.
+2. In **Organiser**, review the ranked applicants and click **Send suggested offers**. Alex is offered lead, Maya the newcomer shift, and the highest-ranked eligible applicant the floor shift.
+3. As Maya, open **Game** and finish the three role scenarios. Try one wrong answer to see coaching and a retry. Completing the game confirms the shift and records the first-try score.
+4. In **Volunteer**, check in. In **Organiser**, choose any earned contributions and click **Verify shift and award points**.
+5. Open **Awards** to see the badge and tier. In **Passport**, check the event history, skills, game score and hours. Switch to **AI Skills Workshop** to see that the same Passport carries over.
+6. For the waitlist demo, release Maya's shift before she checks in. Sam gets an offer and coverage is restored once Sam completes the game.
+7. In **Passport**, choose **Create shareable Passport link** to open a read-only snapshot. Only share a snapshot you are comfortable passing along.
 
-The demo uses fictional data and browser storage. Notifications and personas are simulated. Reset restores the original demo. There is no sign-in, shared database, live Slack notification, or Roo points integration.
+## Prototype boundaries
 
-## Hackathon tools
+Rosters, scores and profiles use fictional data in the visitor's browser. The role switcher simulates volunteer and organiser views. Passport links carry a user-generated snapshot, not a centrally issued credential. A real pilot needs shared storage, account and role access, notification delivery and signed or server-issued public profiles.
 
-| Tool | Where it fits |
-| --- | --- |
-| Codex and GitHub | Develop and version the prototype in the personal repository. |
-| AutoHand | Optional coding agent for implementation, review or tests. Use the Builder Credits offer if you already plan to activate it. |
-| Exa | Optional for a future feature that searches public external resources. The roster uses known applicants and event data. |
-| Prune | Optional if a later version calls an LLM to draft role briefings from organiser notes. Keep approval and shift allocation in the application. |
-| Vercel | The root is a static site. A deployment can use the Other preset with no build command after the private repo is authorised and contains the prototype. |
+## Tools
+
+- **Codex and GitHub** for development and versioning. **AutoHand** can help test or review an isolated branch.
+- **Vercel** deploys the static files using the **Other** framework preset. No build command or environment variables are required.
+- **Exa** can support a future search for public venue or volunteer resources. **Prune** can support a future AI-generated game draft for organiser review. The prototype's selection, scores and verification are deterministic.

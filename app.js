@@ -1,249 +1,411 @@
 'use strict';
 
-const storageKey = 'volunteer-passport-demo-v1';
-const people = {
-  alex: { name: 'Alex Chen', background: 'Experienced check-in lead', daysWaiting: 19 },
-  maya: { name: 'Maya Patel', background: 'First-time volunteer', daysWaiting: 21 },
-  sam: { name: 'Sam Nguyen', background: 'First-time volunteer', daysWaiting: 13 },
-  ellie: { name: 'Ellie Martin', background: 'Returning volunteer', daysWaiting: 8 },
-  jordan: { name: 'Jordan Lee', background: 'Returning volunteer', daysWaiting: 32 },
-  aria: { name: 'Aria Wilson', background: 'Returning volunteer', daysWaiting: 16 },
-};
-const roles = {
-  lead: { group: 'Check-in', title: 'Check-in lead', reason: 'Verified check-in lead experience', pool: ['alex'] },
-  buddy: { group: 'Check-in', title: 'Check-in buddy', reason: 'Reserved for a first-time volunteer', pool: ['maya', 'sam'] },
-  floor: { group: 'Event floor', title: 'Event floor support', reason: 'Longest wait for a shift among eligible applicants', pool: ['ellie', 'jordan', 'aria'] },
-};
-const states = {
-  offered: 'Awaiting briefing', confirmed: 'Confirmed', arrived: 'Checked in',
-  completed: 'Completed', late: 'Running late', cancelled: 'Released',
-};
-const demoInitial = () => ({ assigned: {}, history: {} });
-const quiz = {
-  checkIn: [
-    { question: 'Where do you meet your lead?', options: ['At the foyer desk by 5:30 pm', 'Inside the main room at 6:00 pm'], correct: 0 },
-    { question: 'What if a name is missing from the list?', options: ['Turn the guest away', 'Ask the check-in lead to help'], correct: 1 },
-  ],
-  floor: [
-    { question: 'Where do you meet before the doors open?', options: ['By the stage at 5:30 pm', 'At the loading dock at 6:00 pm'], correct: 0 },
-    { question: 'What should you do when a walkway gets blocked?', options: ['Leave it for pack-down', 'Clear the route and tell the floor lead'], correct: 1 },
-  ],
-};
-
+const storageKey = 'volunteer-passport-demo-v2';
 const workspace = document.querySelector('#workspace');
 const announcement = document.querySelector('#announcement');
-let roster = readRoster();
+const eventSelect = document.querySelector('#event-select');
+const identity = document.querySelector('#identity');
+const newRoster = () => ({ applicants: ['alex', 'sam', 'ellie', 'jordan', 'aria'], assigned: {}, cancelled: [], briefings: {} });
+const initialState = () => {
+  const seeded = (person, role, onTime = true) =>
+    ({ person, role, onTime, mentored: false, feedback: true, gameScore: 3, hours: 2 });
+  const past = [
+    { title: 'MLAI Community Meetup', records: [seeded('alex', 'lead'), seeded('ellie', 'floor'), seeded('aria', 'floor')] },
+    { title: 'MLAI Demo Evening', records: [seeded('alex', 'lead'), seeded('jordan', 'floor')] },
+  ];
+  return { rosters: Object.fromEntries(Object.keys(events).map(id => [id, newRoster()])), past };
+};
+let state = readState();
 let view = 'volunteer';
-let volunteer = 'maya';
+let personId = 'maya';
+let eventId = 'community';
 
-function readRoster() {
+function readState() {
   try {
-    return JSON.parse(localStorage.getItem(storageKey)) ?? demoInitial();
+    const stored = JSON.parse(localStorage.getItem(storageKey));
+    if (stored?.rosters && Array.isArray(stored.past)) return stored;
+    const fresh = initialState();
+    const previous = JSON.parse(localStorage.getItem('volunteer-passport-demo-v1'));
+    if (!previous || typeof previous.assigned !== 'object') return fresh;
+    const imported = fresh.rosters.community;
+    imported.assigned = previous.assigned ?? {};
+    imported.cancelled = Object.keys(previous.history ?? {}).filter(id => previous.history[id].status === 'cancelled');
+    imported.applicants = Object.keys(people);
+    for (const shift of Object.values(imported.assigned)) {
+      if (shift.status === 'completed') shift.reward = { hours: 2, onTime: false, mentored: false, feedback: false };
+    }
+    return fresh;
   } catch {
-    return demoInitial();
+    return initialState();
   }
 }
 
-function save(message) {
+const event = () => events[eventId];
+const roster = () => state.rosters[eventId];
+const assignments = () => Object.entries(roster().assigned);
+const shiftFor = id => assignments().find(([, shift]) => shift.person === id);
+const activeStatuses = ['confirmed', 'late', 'arrived', 'completed'];
+const coverageStatuses = ['confirmed', 'arrived', 'completed'];
+
+function recordList(id) {
+  const past = state.past.flatMap(item => item.records.filter(record => record.person === id)
+    .map(record => ({ ...record, eventName: item.title })));
+  const current = Object.entries(state.rosters).flatMap(([key, item]) =>
+    Object.entries(item.assigned).filter(([, shift]) => shift.person === id && shift.reward)
+      .map(([role, shift]) => ({ ...shift.reward, role, gameScore: shift.gameScore, eventName: events[key].title })));
+  return [...past, ...current];
+}
+
+function credit(record) {
+  return scoreRules.completion + (record.onTime ? scoreRules.punctuality : 0) +
+    (record.mentored ? scoreRules.mentoring : 0) + (record.feedback ? scoreRules.feedback : 0);
+}
+
+function profile(id) {
+  const records = recordList(id);
+  const score = records.reduce((total, record) => total + credit(record), 0);
+  const tier = tiers.filter(item => score >= item.threshold).at(-1)?.name ?? 'Getting started';
+  const earned = awards.filter(award => award.tally(records) >= award.goal);
+  return { records, score, tier, earned, hours: records.reduce((total, record) => total + record.hours, 0),
+    skills: [...new Set(records.map(record => roles[record.role].skill))] };
+}
+
+function eligible(id, role) {
+  const newcomer = recordList(id).length === 0;
+  if (role === 'lead') return people[id].lead;
+  if (role === 'buddy') return newcomer;
+  return true;
+}
+
+function candidates(role, override = null) {
+  return roster().applicants.filter(id => id !== override && !roster().cancelled.includes(id) &&
+    !shiftFor(id) && eligible(id, role))
+    .map(id => ({ id, score: profile(id).score }))
+    .sort((a, b) => b.score - a.score || people[b.id].daysWaiting - people[a.id].daysWaiting || a.id.localeCompare(b.id))
+    .map(item => item.id);
+}
+
+function offer(role, preferred) {
+  if (roster().assigned[role]) return null;
+  const available = candidates(role);
+  const id = preferred || available[0];
+  if (!available.includes(id)) return null;
+  const reason = role === 'lead' ? 'Verified lead experience' : role === 'buddy' ? 'Reserved newcomer place' :
+    preferred ? 'Organiser selected an eligible applicant' : 'Highest credit score, then longest waiting';
+  roster().assigned[role] = { person: id, status: 'offered', reason, game: { step: 0, firstTry: 0, missed: false } };
+  return id;
+}
+
+function announce(message = '') {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(roster));
+    localStorage.setItem(storageKey, JSON.stringify(state));
   } catch {
-    // The demo remains usable in browsers that block local storage.
+    // Session state remains usable when local storage is unavailable.
   }
   render();
   announcement.textContent = message;
 }
 
-function candidates(roleId) {
-  return roles[roleId].pool
-    .filter(id => !roster.history[id] && !Object.values(roster.assigned).some(shift => shift.person === id))
-    .sort((a, b) => people[b].daysWaiting - people[a].daysWaiting || a.localeCompare(b));
+function setView(next) {
+  view = next;
+  render();
+  announcement.textContent = '';
 }
 
-function offer(roleId) {
-  const person = candidates(roleId)[0];
-  if (!person || roster.assigned[roleId]) return null;
-  roster.assigned[roleId] = { person, status: 'offered' };
-  return person;
+function safe(value) {
+  return String(value).replace(/[&<>"']/g, character =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 }
 
-function personShift(id) {
-  return Object.entries(roster.assigned).find(([, shift]) => shift.person === id);
-}
-
-function statusPill(label, pending = false) {
-  return '<span class="pill' + (pending ? ' pending' : '') + '">' + label + '</span>';
+function pill(label, pending = false) {
+  return `<span class="pill${pending ? ' pending' : ''}">${safe(label)}</span>`;
 }
 
 function button(action, label, value = '', secondary = false) {
-  return '<button class="btn' + (secondary ? ' secondary' : '') + '" data-action="' + action +
-    '" data-value="' + value + '">' + label + '</button>';
+  return `<button class="btn${secondary ? ' secondary' : ''}" data-action="${action}" data-value="${value}">${safe(label)}</button>`;
+}
+
+function options(entries, current) {
+  return entries.map(([key, label]) => `<option value="${key}"${key === current ? ' selected' : ''}>${safe(label)}</option>`).join('');
 }
 
 function render() {
   document.querySelectorAll('[data-action="view"]').forEach(item => {
     item.setAttribute('aria-pressed', String(item.dataset.value === view));
   });
-  workspace.innerHTML = view === 'organiser' ? organiserMarkup() : volunteerMarkup();
+  document.querySelector('#event-title').textContent = event().title;
+  document.querySelector('#event-time').textContent = event().when;
+  eventSelect.innerHTML = options(Object.entries(events).map(([id, item]) => [id, item.title]), eventId);
+  identity.innerHTML = options(Object.entries(people).map(([id, item]) => [id, item.name]), personId);
+  const pages = { volunteer: volunteerPage, game: gamePage, awards: awardsPage, passport: passportPage, organiser: organiserPage };
+  workspace.innerHTML = pages[view]();
 }
 
-function organiserMarkup() {
-  const shiftRows = Object.entries(roles).map(([id, role]) => {
-    const shift = roster.assigned[id];
-    const next = candidates(id)[0];
-    const detail = shift ? people[shift.person].name + ' · ' + role.reason : 'Vacant';
-    let action = '';
-    if (!shift && next) action = button('offer', 'Offer to ' + people[next].name, id, true);
-    if (shift?.status === 'arrived') action = button('complete', 'Verify and award badge', id);
-    return '<div class="row"><div><h3>' + role.title + '</h3><small>' + detail +
-      '</small></div><div class="actions">' + statusPill(shift ? states[shift.status] : 'Open', !shift || ['offered', 'late'].includes(shift.status)) +
-      action + '</div></div>';
-  }).join('');
-  const coverage = Object.entries(roles).filter(([id, role]) => role.group === 'Check-in' &&
-    ['confirmed', 'arrived', 'completed'].includes(roster.assigned[id]?.status)).length;
-  const offersButton = Object.keys(roster.assigned).length === 0 && Object.keys(roster.history).length === 0
-    ? button('initial-offers', 'Send demo offers') : '';
-  const applicantRows = Object.entries(people).map(([id, person]) => {
-    const entry = personShift(id);
-    const status = states[entry?.[1].status ?? roster.history[id]?.status] ?? 'Candidate';
-    return '<div class="row"><div><strong>' + person.name + '</strong><small>' + person.background +
-      ' · ' + person.daysWaiting + ' days waiting</small></div>' + statusPill(status, status === 'Candidate') + '</div>';
-  }).join('');
-  return '<div class="columns"><section class="card"><div class="toolbar"><h2>Shift coverage</h2>' +
-    statusPill('Check-in ' + coverage + '/2 confirmed', coverage < 2) + '</div>' +
-    '<p class="muted">A shift counts as covered after the volunteer finishes their briefing.</p>' +
-    offersButton + shiftRows + '</section><div class="stack"><section class="card"><h2>Selection rules</h2>' +
-    '<ol class="list"><li>Fill the check-in lead role with an experienced volunteer.</li>' +
-    '<li>Reserve the check-in buddy role for a newcomer.</li><li>Within each eligible pool, prioritise the volunteer who has waited longest.</li></ol></section>' +
-    '<section class="card"><h2>Applicants</h2>' + applicantRows + '</section></div></div>';
-}
-
-function volunteerMarkup() {
-  const person = people[volunteer];
-  const entry = personShift(volunteer);
-  const record = roster.history[volunteer];
-  const options = Object.entries(people).map(([id, item]) =>
-    '<option value="' + id + '"' + (id === volunteer ? ' selected' : '') + '>' + item.name + '</option>').join('');
-  let assignment = '<h2>Your shift</h2><p>Your application is in the event pool. Check back after the organiser sends offers.</p>';
-  if (record?.status === 'cancelled') {
-    assignment = '<h2>Shift released</h2><p>Thanks for letting the organiser know. Your spot is available for the next eligible applicant.</p>';
-  }
-  if (entry) assignment = shiftMarkup(...entry);
-  const badge = record?.status === 'completed'
-    ? '<div class="badge"><strong>✓ Shift completed</strong><p>Community AI Night · ' + roles[record.role].title + '<br>2 verified volunteer hours</p></div>'
-    : '<p class="muted">Verified shifts and badges will appear here after the event.</p>';
-  return '<div class="columns"><section class="card">' + assignment +
-    '</section><section class="card"><div class="toolbar"><h2>Your passport</h2>' +
-    '<div><label for="identity">Demo volunteer</label> <select id="identity">' + options +
-    '</select></div></div><h3>' + person.name + '</h3><p class="muted">' + person.background + '</p>' +
-    badge + '</section></div>';
-}
-
-function shiftMarkup(roleId, shift) {
+function roleCard(roleId, shift) {
   const role = roles[roleId];
-  const floor = roleId === 'floor';
-  const duties = floor
-    ? ['Keep walkways clear.', 'Direct attendees to the event area.', 'Help the floor lead with pack-down.']
-    : ['Welcome guests and check names against the list.', 'Ask the lead for help with missing names.', 'Direct checked-in guests to the main room.'];
-  const briefing = floor ? quiz.floor : quiz.checkIn;
-  const questions = briefing.map((item, index) =>
-    '<fieldset><legend>' + item.question + '</legend>' + item.options.map((option, choice) =>
-      '<label class="option"><input type="radio" name="q' + index + '" required value="' + choice + '"> ' +
-      option + '</label>').join('') + '</fieldset>').join('');
-  const roleCard = '<div class="toolbar"><h2>' + role.title + '</h2>' +
-    statusPill(states[shift.status], ['offered', 'late'].includes(shift.status)) +
-    '</div><p><strong>Meet at 5:30 pm</strong> · ' + (floor ? 'By the stage' : 'Foyer desk') +
-    '</p><ul class="checks">' + duties.map(duty => '<li>' + duty + '</li>').join('') + '</ul>';
-  if (shift.status === 'offered') {
-    return roleCard + '<h3>One-minute briefing</h3><p class="muted">Complete both questions to confirm your shift. You can retry any answer.</p>' +
-      '<form id="briefing">' + questions + '<button class="btn" type="submit">Confirm my shift</button>' +
-      '<p id="briefing-feedback" role="alert"></p></form>' + button('release', 'Release my spot', roleId, true);
-  }
-  if (['confirmed', 'late'].includes(shift.status)) {
-    return roleCard + '<div class="actions">' + button('arrive', 'Check in at the event', roleId) +
-      (shift.status === 'confirmed' ? button('late', 'I’m running late', roleId, true) : '') +
-      button('release', 'Release my spot', roleId, true) + '</div>';
-  }
-  return roleCard + '<p>' + (shift.status === 'arrived'
-    ? 'Your organiser can now verify your shift after the event.' : 'Your service is verified and appears in your passport.') + '</p>';
+  return `<div class="toolbar"><h2>${role.title}</h2>${pill(statusLabels[shift.status], ['offered', 'late'].includes(shift.status))}</div>
+    <p><strong>Meet at ${event().time}</strong> · ${event()[role.location]}</p>
+    <p class="muted">Why you were offered this shift · ${safe(shift.reason || 'See the public selection rules.')}</p>
+    <ul class="checks">${role.duties.map(duty => `<li>${duty}</li>`).join('')}</ul>`;
 }
 
-document.addEventListener('click', event => {
-  const control = event.target.closest('button[data-action]');
+function volunteerPage() {
+  const entry = shiftFor(personId);
+  let content = `<h2>Volunteer callout</h2><p>Help welcome guests, support the event floor or lead the check-in team.</p>
+    <p>${Object.values(roles).length} shifts · Including a place reserved for a first-time volunteer</p>
+    ${button('apply', 'Apply to volunteer')}`;
+  if (roster().applicants.includes(personId)) {
+    content = `<h2>Your application</h2>${pill('In the applicant pool', true)}
+      <p>Your organiser will send you a shift offer if a matching place is available. Your event status appears here.</p>`;
+  }
+  if (roster().cancelled.includes(personId)) content = '<h2>Shift released</h2><p>The place is available for the next eligible volunteer. Your existing points and badges stay with you.</p>';
+  if (entry) {
+    const [role, shift] = entry;
+    content = roleCard(role, shift);
+    if (shift.status === 'offered') content += `<p>Complete three short scenarios to confirm your place.</p>
+      <div class="actions">${button('view', 'Play the pre-event game', 'game')}${button('release', 'Release my spot', role, true)}</div>`;
+    if (['confirmed', 'late'].includes(shift.status)) content += `<div class="actions">${button('arrive', 'Check in at the event', role)}
+      ${shift.status === 'confirmed' ? button('late', 'I’m running late', role, true) : ''}${button('release', 'Release my spot', role, true)}</div>`;
+    if (shift.status === 'arrived') content += '<p>You’re checked in. The organiser can verify your service after the event.</p>';
+    if (shift.status === 'completed') content += button('view', 'See earned rewards', 'awards');
+  }
+  return `<div class="columns"><section class="card">${content}</section>
+    <section class="card"><h2>How places are offered</h2><ol class="list">
+    <li>An experienced volunteer leads check-in.</li><li>One check-in place is reserved for a newcomer.</li>
+    <li>Applicants for the open shift are ranked by Passport points, then by time spent waiting.</li></ol></section></div>`;
+}
+
+function gamePage() {
+  const entry = shiftFor(personId);
+  if (!entry) return `<section class="card"><h2>Pre-event game</h2><p>A short scenario game unlocks when you receive a shift offer for this event.</p>
+    ${button('view', 'See your application', 'volunteer', true)}</section>`;
+  const [role, shift] = entry;
+  const scenes = questionSet(event(), role);
+  if (activeStatuses.includes(shift.status)) return `<div class="columns"><section class="card">
+    <h2>Game complete</h2>${pill('Shift confirmed')}<p>${Number.isInteger(shift.gameScore) ? 'First-try score · ' + shift.gameScore + '/' + scenes.length : 'Briefing completed'}.</p>
+    <p>You’re ready for your ${roles[role].title.toLowerCase()} shift.</p>${button('view', 'Back to my shift', 'volunteer')}</section>
+    <section class="card">${roleCard(role, shift)}</section></div>`;
+  const progress = shift.game || { step: 0, firstTry: 0, missed: false };
+  const scene = scenes[progress.step];
+  return `<div class="columns"><section class="card"><div class="toolbar"><h2>Pre-event game</h2>${pill('Scenario ' + (progress.step + 1) + ' of ' + scenes.length)}</div>
+    <progress max="${scenes.length}" value="${progress.step}" aria-label="Scenarios completed"></progress>
+    <form id="game-form"><fieldset><legend>${safe(scene.prompt)}</legend>
+    ${scene.options.map((text, index) => `<label class="option"><input type="radio" name="answer" value="${index}" required> ${safe(text)}</label>`).join('')}</fieldset>
+    <button class="btn" type="submit">${progress.step === scenes.length - 1 ? 'Finish game and confirm' : 'Check answer'}</button></form>
+    <p class="muted">Wrong answers explain what to do and can be retried. Your first-try score is saved in your Passport.</p></section>
+    <section class="card">${roleCard(role, shift)}</section></div>`;
+}
+
+function awardsPage() {
+  const result = profile(personId);
+  return `<div class="columns"><section class="card"><div class="toolbar"><h2>Awards</h2>${pill(result.tier)}</div>
+    <p><strong class="stat">${result.score}</strong> Passport points across all events</p>
+    <div class="awards-grid">${awards.map(award => {
+      const count = Math.min(award.tally(result.records), award.goal);
+      return `<article class="badge"><strong>${award.icon} ${award.name}</strong><p>${award.description}</p>
+        ${pill(count >= award.goal ? 'Earned' : count + '/' + award.goal, count < award.goal)}</article>`;
+    }).join('')}</div></section><section class="card"><h2>How to earn points</h2>
+    <ul class="list"><li>+${scoreRules.completion} for a verified completed shift</li><li>+${scoreRules.punctuality} for arriving on time</li>
+    <li>+${scoreRules.mentoring} for helping a newcomer</li><li>+${scoreRules.feedback} for positive organiser feedback</li></ul>
+    <p>${tiers.map(item => pill(item.name + ' · ' + item.threshold)).join(' ')}</p>
+    <p class="muted">Points are awarded once after organiser verification. Cancellations and missed shifts do not deduct points. These demo points are separate from MLAI’s existing Roo points.</p></section></div>`;
+}
+
+function passportPage() {
+  const info = profile(personId);
+  return `<div class="columns"><section class="card"><div class="toolbar"><h2>${people[personId].name}</h2>${pill(info.tier)}</div>
+    <div class="metrics"><div><strong>${info.score}</strong><small>Passport points</small></div>
+    <div><strong>${info.records.length}</strong><small>Verified shifts</small></div><div><strong>${info.hours}</strong><small>Volunteer hours</small></div></div>
+    <h3>Skills demonstrated</h3><p>${info.skills.length ? info.skills.map(skill => pill(skill)).join(' ') : 'Skills appear after your first verified shift.'}</p>
+    <h3>Briefing game history</h3>${gameHistory(personId, info)}${button('share', 'Create shareable Passport link', '', true)}
+    <p class="muted">The share link includes your name, completed roles, points and badges as a demo snapshot.</p>
+    <div id="share-output"></div></section>
+    <section class="card"><h2>Event history</h2>${historyMarkup(info.records)}
+    <h3 class="subheading">Earned awards</h3><p>${info.earned.length ? info.earned.map(award => pill(award.icon + ' ' + award.name)).join(' ') : 'Your earned awards will appear here.'}</p></section></div>`;
+}
+
+function historyMarkup(records) {
+  return records.length ? records.slice().reverse().map(record =>
+    `<div class="row"><div><strong>${safe(record.eventName)}</strong><small>${roles[record.role].title} · ${record.hours} hours</small></div>
+    ${pill('+' + credit(record) + ' points')}</div>`).join('') : '<p class="muted">No verified shifts yet.</p>';
+}
+
+function gameHistory(id, info) {
+  const entries = new Map(info.records.filter(record => Number.isInteger(record.gameScore))
+    .map(record => [record.eventName, record.gameScore]));
+  for (const [key, item] of Object.entries(state.rosters)) {
+    const shift = Object.values(item.assigned).find(assignment => assignment.person === id);
+    const score = item.briefings?.[id] ?? shift?.gameScore;
+    if (Number.isInteger(score)) entries.set(events[key].title, score);
+  }
+  return entries.size ? `<ul class="list">${Array.from(entries, ([name, score]) => `<li>${safe(name)} · ${score}/3 first try</li>`).join('')}</ul>` : '<p class="muted">Complete a pre-event game to record your first score.</p>';
+}
+
+function organiserPage() {
+  const count = assignments().filter(([role, shift]) => roles[role].group === 'Check-in' && coverageStatuses.includes(shift.status)).length;
+  const shiftRows = Object.entries(roles).map(([id, role]) => {
+    const shift = roster().assigned[id];
+    const remaining = candidates(id);
+    const detail = shift ? `${people[shift.person].name} · ${safe(shift.reason || 'Shift offered')}` : 'Unfilled';
+    let actions = '';
+    if (!shift && remaining.length) {
+      const choices = remaining.map(id => [id, people[id].name + ' · ' + profile(id).score + ' points']);
+      actions = `<form class="actions inline-form" data-offer="${id}"><select name="applicant" aria-label="Eligible applicant for ${role.title}">${options(choices)}</select>
+        <button class="btn secondary" type="submit">Offer shift</button></form>`;
+    }
+    if (shift?.status === 'arrived') actions = verificationForm(id, shift);
+    return `<div class="row"><div><h3>${role.title}</h3><small>${detail}</small></div>
+      ${pill(shift ? statusLabels[shift.status] : 'Open', !shift || ['offered', 'late'].includes(shift.status))}${actions}</div>`;
+  }).join('');
+  const pool = roster().applicants.slice().sort((a, b) => profile(b).score - profile(a).score || people[b].daysWaiting - people[a].daysWaiting);
+  const applicantRows = pool.map(id => {
+    const info = profile(id);
+    const entry = shiftFor(id);
+    const status = entry ? statusLabels[entry[1].status] : roster().cancelled.includes(id) ? 'Released' : 'Waiting';
+    return `<div class="row"><div><strong>${people[id].name}</strong><small>${info.records.length ? 'Returning' : 'Newcomer'} · ${info.score} points · ${people[id].daysWaiting} days waiting</small>
+      <small>${info.skills.join(' · ') || 'No verified skills yet'}</small></div>${pill(status, status === 'Waiting')}</div>`;
+  }).join('');
+  return `<div class="columns"><section class="card"><div class="toolbar"><h2>Live shift coverage</h2>${pill('Check-in ' + count + '/2 confirmed', count < 2)}</div>
+    <p class="muted">Coverage counts confirmed, checked-in and verified shifts. Late arrivals are flagged for follow-up.</p>
+    ${Object.keys(roles).some(role => !roster().assigned[role] && candidates(role).length) ? button('initial-offers', 'Send suggested offers') : ''}
+    ${shiftRows}</section><div class="stack"><section class="card"><h2>Ranked applicants</h2>
+    <p class="muted">Ranked by verified Passport points. Lead experience and the newcomer reservation determine who is eligible for those roles.</p>
+    ${applicantRows}</section></div></div>`;
+}
+
+function verificationForm(role, shift) {
+  return `<form class="verify" data-verify="${role}"><fieldset><legend>Verify volunteer service</legend>
+    <p>Completing this verifies ${event().hours} hours and awards completion points. Select any additional contributions.</p>
+    <label class="option"><input type="checkbox" name="onTime"${shift.wasLate ? '' : ' checked'}> Arrived on time</label>
+    <label class="option"><input type="checkbox" name="mentored"> Helped a newcomer</label>
+    <label class="option"><input type="checkbox" name="feedback"> Received positive organiser feedback</label>
+    <button class="btn" type="submit">Verify shift and award points</button></fieldset></form>`;
+}
+
+function sharePassport() {
+  const info = profile(personId);
+  const summary = { person: personId, events: info.records.map(record => record.eventName),
+    roles: [...new Set(info.records.map(record => record.role))], score: info.score, hours: info.hours,
+    awards: info.earned.map(award => award.id) };
+  const url = new URL(location.href);
+  url.hash = new URLSearchParams({ passport: JSON.stringify(summary) }).toString();
+  const output = document.querySelector('#share-output');
+  output.innerHTML = `<label for="share-url">Share this link</label><input id="share-url" class="share-url" readonly>
+    <p><a id="open-share" target="_blank" rel="noopener">Open shared Passport</a></p>`;
+  const input = output.querySelector('input');
+  input.value = url.href;
+  output.querySelector('a').href = url.href;
+  input.focus();
+  input.select();
+}
+
+function showShared() {
+  const data = new URLSearchParams(location.hash.slice(1)).get('passport');
+  if (!data) return false;
+  let summary;
+  try { summary = JSON.parse(data); } catch { return false; }
+  if (!summary || !Object.hasOwn(people, summary.person) || !Array.isArray(summary.events) ||
+      !Array.isArray(summary.roles) || !Array.isArray(summary.awards)) return false;
+  const roleNames = summary.roles.filter(id => Object.hasOwn(roles, id)).map(id => roles[id].title);
+  const earned = awards.filter(award => summary.awards.includes(award.id));
+  document.querySelector('.switcher').hidden = true;
+  document.querySelector('.reset').hidden = true;
+  document.querySelector('.event-controls').hidden = true;
+  document.querySelector('#event-title').textContent = people[summary.person].name;
+  document.querySelector('#event-time').textContent = 'Shared Volunteer Passport';
+  workspace.innerHTML = `<section class="card"><h2>Volunteer achievements</h2>
+    <p><strong>${Number(summary.score) || 0}</strong> Passport points · <strong>${Number(summary.hours) || 0}</strong> volunteer hours</p>
+    <p>${roleNames.map(name => pill(name)).join(' ')}</p><p>${earned.map(award => pill(award.name)).join(' ')}</p>
+    <ul class="list">${summary.events.slice(0, 25).map(name => `<li>${safe(name)}</li>`).join('')}</ul>
+    <p class="muted">Volunteer-shared prototype snapshot. Its contents are not independently verifiable.</p>
+    <a href="${safe(location.pathname)}">Open the demo</a></section>`;
+  return true;
+}
+
+document.addEventListener('click', click => {
+  const control = click.target.closest('button[data-action]');
   if (!control) return;
   const { action, value } = control.dataset;
-  const shift = roster.assigned[value];
+  const shift = roster().assigned[value];
   switch (action) {
-    case 'view':
-      view = value;
-      announcement.textContent = '';
-      render();
-      break;
+    case 'view': setView(value); break;
     case 'reset':
-      roster = demoInitial();
-      volunteer = 'maya';
-      view = 'volunteer';
-      save('Demo reset.');
-      break;
-    case 'initial-offers':
-      Object.keys(roles).forEach(offer);
-      save('Shift offers sent to eligible demo volunteers.');
-      break;
-    case 'offer': {
-      const person = offer(value);
-      if (person) save('Shift offered to ' + people[person].name + '.');
-      break;
+      if (!window.confirm('Reset this browser’s demo records?')) return;
+      state = initialState(); personId = 'maya'; eventId = 'community'; view = 'volunteer'; announce('Demo reset.'); break;
+    case 'apply':
+      if (roster().applicants.includes(personId)) return;
+      roster().applicants.push(personId); announce('Application submitted.'); break;
+    case 'initial-offers': {
+      const offered = Object.keys(roles).map(role => offer(role)).filter(Boolean).length;
+      announce(offered + (offered === 1 ? ' shift offer sent.' : ' shift offers sent.')); break;
     }
     case 'release': {
-      if (shift?.person !== volunteer || !['offered', 'confirmed', 'late'].includes(shift.status)) return;
-      roster.history[volunteer] = { role: value, status: 'cancelled' };
-      delete roster.assigned[value];
+      if (shift?.person !== personId || !['offered', 'confirmed', 'late'].includes(shift.status)) return;
+      roster().cancelled.push(personId);
+      delete roster().assigned[value];
       const replacement = offer(value);
-      save(replacement ? 'Shift released. The next eligible volunteer, ' + people[replacement].name + ', was offered the spot.' : 'Shift released. No eligible applicant is waiting.');
+      announce(replacement ? people[replacement].name + ' was offered the released shift.' : 'Shift released. No eligible candidate is waiting.');
       break;
     }
     case 'late':
-      if (shift?.person !== volunteer || shift.status !== 'confirmed') return;
-      shift.status = 'late';
-      save('The organiser can now see that you are running late.');
-      break;
+      if (shift?.person !== personId || shift.status !== 'confirmed') return;
+      shift.status = 'late'; shift.wasLate = true; announce('The organiser can see that you’re running late.'); break;
     case 'arrive':
-      if (shift?.person !== volunteer || !['confirmed', 'late'].includes(shift.status)) return;
-      shift.status = 'arrived';
-      save('You are checked in.');
-      break;
-    case 'complete':
-      if (shift?.status !== 'arrived') return;
-      shift.status = 'completed';
-      roster.history[shift.person] = { role: value, status: 'completed' };
-      save('Shift verified. The badge and two volunteer hours were added to ' + people[shift.person].name + '’s passport.');
-      break;
+      if (shift?.person !== personId || !['confirmed', 'late'].includes(shift.status)) return;
+      shift.status = 'arrived'; announce('You’re checked in.'); break;
+    case 'share': sharePassport(); break;
   }
 });
 
-workspace.addEventListener('change', event => {
-  if (event.target.id !== 'identity' || !Object.hasOwn(people, event.target.value)) return;
-  volunteer = event.target.value;
-  announcement.textContent = '';
+document.addEventListener('change', change => {
+  if (change.target === identity && Object.hasOwn(people, identity.value)) personId = identity.value;
+  else if (change.target === eventSelect && Object.hasOwn(events, eventSelect.value)) eventId = eventSelect.value;
+  else return;
   render();
-  document.querySelector('#identity').focus();
+  announcement.textContent = '';
 });
 
-workspace.addEventListener('submit', event => {
-  event.preventDefault();
-  if (event.target.id !== 'briefing') return;
-  const entry = personShift(volunteer);
-  if (!entry || entry[1].status !== 'offered') return;
-  const [roleId, shift] = entry;
-  const answers = new FormData(event.target);
-  const briefing = roleId === 'floor' ? quiz.floor : quiz.checkIn;
-  const incorrect = briefing.findIndex((item, index) => answers.get('q' + index) !== String(item.correct));
-  if (incorrect >= 0) {
-    document.querySelector('#briefing-feedback').textContent = 'Check the role card and try question ' + (incorrect + 1) + ' again.';
+workspace.addEventListener('submit', submit => {
+  submit.preventDefault();
+  const form = submit.target;
+  const fields = new FormData(form);
+  const { offer: offerRole, verify } = form.dataset;
+  if (offerRole) {
+    const id = offer(offerRole, fields.get('applicant'));
+    if (id) announce(people[id].name + ' was offered the shift.');
     return;
   }
-  shift.status = 'confirmed';
-  save('Your shift is confirmed.');
+  if (verify) {
+    const shift = roster().assigned[verify];
+    if (shift?.status !== 'arrived' || shift.reward) return;
+    shift.status = 'completed';
+    shift.reward = { hours: event().hours, onTime: fields.has('onTime'), mentored: fields.has('mentored'), feedback: fields.has('feedback') };
+    announce(people[shift.person].name + ' earned ' + credit(shift.reward) + ' points.');
+    return;
+  }
+  if (form.id !== 'game-form') return;
+  const entry = shiftFor(personId);
+  if (!entry || entry[1].status !== 'offered') return;
+  const [role, shift] = entry;
+  const progress = shift.game ??= { step: 0, firstTry: 0, missed: false };
+  const scenes = questionSet(event(), role);
+  const scene = scenes[progress.step];
+  if (fields.get('answer') !== String(scene.correct)) {
+    progress.missed = true;
+    announce(scene.lesson + ' Try again.');
+    return;
+  }
+  if (!progress.missed) progress.firstTry += 1;
+  progress.step += 1;
+  progress.missed = false;
+  if (progress.step === scenes.length) {
+    shift.status = 'confirmed';
+    shift.gameScore = progress.firstTry;
+    (roster().briefings ??= {})[personId] = shift.gameScore;
+    announce('Game complete. Your shift is confirmed.');
+  } else {
+    announce('Correct. ' + scene.lesson);
+  }
 });
 
-render();
+if (!showShared()) render();

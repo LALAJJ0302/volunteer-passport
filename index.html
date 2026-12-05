@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#163e32">
   <title>Volunteer Passport</title>
   <link rel="stylesheet" href="styles.css">
+  <script defer src="data.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -13,19 +14,30 @@
     <div class="brand"><span class="brand-mark" aria-hidden="true">✦</span> Volunteer Passport</div>
     <nav class="switcher" aria-label="Demo views">
       <button data-action="view" data-value="volunteer" aria-pressed="true">Volunteer</button>
+      <button data-action="view" data-value="game" aria-pressed="false">Game</button>
+      <button data-action="view" data-value="awards" aria-pressed="false">Awards</button>
+      <button data-action="view" data-value="passport" aria-pressed="false">Passport</button>
       <button data-action="view" data-value="organiser" aria-pressed="false">Organiser</button>
     </nav>
     <button class="reset" data-action="reset">Reset demo</button>
   </header>
   <main class="shell">
     <header class="event">
-      <p class="overline">MLAI · Sydney</p>
-      <h1>Community AI Night</h1>
-      <p>Thursday 10 December · 6:00–8:00 pm AEDT</p>
+      <div>
+        <p class="overline">MLAI · Sydney</p>
+        <h1 id="event-title"></h1>
+        <p id="event-time"></p>
+      </div>
+      <div class="event-controls">
+        <label for="event-select">Demo event</label>
+        <select id="event-select"></select>
+        <label for="identity">Demo volunteer</label>
+        <select id="identity"></select>
+      </div>
     </header>
     <p id="announcement" role="status"></p>
     <div id="workspace"></div>
   </main>
-  <footer class="shell">Hackathon prototype · Sample volunteer data</footer>
+  <footer class="shell">Hackathon prototype · Fictional volunteers and events</footer>
 </body>
 </html>
