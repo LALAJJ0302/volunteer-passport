@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { people, events, roles, statusLabels, scoreRules, tiers, awards } from './data.js';
 import { EventDrill } from './event-drill.jsx';
-import { EventPass, issueEventCode, PassScanner } from './event-pass.jsx';
+import { EventPass, issueEventCode, PassportQr, PassScanner } from './event-pass.jsx';
 import { awardMedal, earnedMedals } from './award-medals.js';
 import { passportArcade } from './passport-arcade.js';
 import { mountShiftMissions } from './shift-missions.jsx';
@@ -14,7 +14,8 @@ const eventSelect = document.querySelector('#event-select');
 const identity = document.querySelector('#identity');
 const missionHost = document.createElement('div');
 let missionMounted = false;
-let workspaceWidget;
+const workspaceWidgets = [];
+let pendingApplicant = null;
 const newRoster = () => ({ applicants: ['alex', 'sam', 'ellie', 'jordan', 'aria'], assigned: {}, cancelled: [], briefings: {} });
 const initialState = () => {
   const seeded = (person, role, onTime = true) =>
@@ -179,10 +180,8 @@ function options(entries, current) {
 }
 
 function render() {
-  if (workspaceWidget) {
-    workspaceWidget.unmount();
-    workspaceWidget = null;
-  }
+  for (const widget of workspaceWidgets.splice(0)) widget.unmount();
+  pendingApplicant = null;
   document.querySelector('.sidebar-bottom').hidden = view === 'mission';
   document.querySelectorAll('[data-action="view"]').forEach(item => {
     item.setAttribute('aria-pressed', String(item.dataset.value === view));
@@ -237,6 +236,21 @@ function passReady(shift) {
 }
 
 function scanWorkspacePass(code) {
+  pendingApplicant = null;
+  const preview = workspace.querySelector('#passport-scan-preview');
+  if (preview) preview.replaceChildren();
+  if (code.startsWith('ROO-')) {
+    const id = code.slice(4).toLowerCase();
+    if (!preview || !Object.hasOwn(people, id)) return 'No volunteer profile matches that Passport code.';
+    if (roster().applicants.includes(id)) return people[id].name + ' is already on this event’s applicant list.';
+    pendingApplicant = id;
+    const info = profile(id);
+    preview.innerHTML = `<h3>${safe(people[id].name)}</h3>
+      <p>${info.records.length ? 'Returning volunteer' : 'Newcomer'} · Reliability: ${safe(info.reliability)}</p>
+      <p>Add to the applicant list for ${safe(event().title)}?</p>
+      ${button('add-scanned-applicant', 'Confirm and add applicant', id)}`;
+    return 'Passport found. Review the profile below.';
+  }
   const entry = assignments().find(([, shift]) => shift.passCode && shift.passCode === code);
   if (!entry) return 'This code does not match an event pass for the selected event.';
   const [, shift] = entry;
@@ -247,8 +261,10 @@ function scanWorkspacePass(code) {
 }
 
 function mountWorkspaceWidget() {
-  const container = workspace.querySelector('[data-widget]');
-  if (!container) return;
+  for (const container of workspace.querySelectorAll('[data-widget]')) mountWorkspaceWidgetAt(container);
+}
+
+function mountWorkspaceWidgetAt(container) {
   const entry = shiftFor(personId);
   const widget = container.dataset.widget;
   let element;
@@ -270,12 +286,15 @@ function mountWorkspaceWidget() {
     const [role, shift] = entry;
     element = createElement(EventPass, { name: people[personId].name, role: roles[role].title, event: event(),
       code: shift.passCode, checkedIn: ['arrived', 'completed'].includes(shift.status) });
+  } else if (widget === 'personal-qr') {
+    element = createElement(PassportQr, { name: people[personId].name, code: 'ROO-' + personId.toUpperCase() });
   } else if (widget === 'scan') {
-    element = createElement(PassScanner, { onScan: scanWorkspacePass });
+    element = createElement(PassScanner, { onScan: scanWorkspacePass, intake: true });
   }
   if (element) {
-    workspaceWidget = createRoot(container);
-    workspaceWidget.render(element);
+    const root = createRoot(container);
+    root.render(element);
+    workspaceWidgets.push(root);
   }
 }
 
@@ -365,6 +384,7 @@ function passportPage() {
     ${creditCard(people[personId].name, info.score, info.tier)}
     ${progress}
     ${passportEventPass()}
+    <div data-widget="personal-qr"></div>
     <div class="metrics"><div><strong>${info.records.length}</strong><small>Verified shifts</small></div>
     <div><strong>${info.hours}</strong><small>Volunteer hours</small></div></div>
     <section class="card"><h2>Share your passport</h2>
@@ -464,7 +484,9 @@ function organiserPage() {
   return `<div class="columns"><section class="card"><div class="toolbar"><h2>Live shift coverage</h2>${pill('Check-in ' + count + '/2 confirmed', count < 2)}</div>
     <p class="muted">Coverage counts confirmed, checked-in and verified shifts. Late arrivals are flagged for follow-up.</p>
     ${Object.keys(roles).some(role => !roster().assigned[role] && candidates(role).length) ? button('initial-offers', 'Send suggested offers') : ''}
-    ${shiftRows}${assignments().some(([, shift]) => shift.passCode) ? '<div data-widget="scan"></div>' : ''}</section><div class="stack"><section class="card"><h2>Applicants by waiting time</h2>
+    ${shiftRows}</section><div class="stack">
+    <section class="card"><div data-widget="scan"></div><div id="passport-scan-preview" class="passport-scan-preview"></div></section>
+    <section class="card"><h2>Applicants by waiting time</h2>
     <p class="muted">The lead requires experience, one check-in spot is reserved for newcomers, and floor support is open to everyone. Suggested offers use waiting time among eligible applicants.</p>
     <p class="muted">Reliability tiers summarise verified attendance. Everyone can receive an offer for a role they qualify for.</p>
     ${applicantRows}</section></div></div>`;
@@ -553,6 +575,11 @@ document.addEventListener('click', click => {
     case 'reset':
       if (!window.confirm('Reset this browser’s demo records?')) return;
       state = initialState(); personId = 'maya'; eventId = 'community'; view = 'volunteer'; announce('Demo reset.'); break;
+    case 'add-scanned-applicant':
+      if (view !== 'organiser' || value !== pendingApplicant || roster().applicants.includes(value)) return;
+      roster().applicants.push(value);
+      announce(people[value].name + ' was added to the applicant list.');
+      break;
     case 'apply':
       if (roster().applicants.includes(personId)) return;
       roster().applicants.push(personId); announce('Application submitted.'); break;

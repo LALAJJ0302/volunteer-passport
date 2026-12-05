@@ -351,3 +351,12 @@ body { background: var(--sidebar); }
 @media (max-width: 650px) {
   .event-discovery .event-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.personal-qr { display: flex; align-items: center; flex-wrap: wrap; gap: .85rem; }
+.personal-qr > div { flex: 1 1 12rem; min-width: 0; }
+.personal-qr .pass-qr { margin: 0; width: 9rem; border: 1px solid var(--line); }
+.passport-scan-preview:not(:empty) {
+  border-left: .25rem solid var(--teal);
+  padding: .65rem .8rem;
+  background: var(--sidebar);
+}

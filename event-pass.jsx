@@ -5,16 +5,37 @@ export function issueEventCode() {
   return 'VP-' + crypto.randomUUID().slice(0, 8).toUpperCase();
 }
 
-export function EventPass({ name, role, event, code, checkedIn }) {
+function useQr(code) {
   const [image, setImage] = useState(null);
 
   useEffect(() => {
+    if (!code) return;
     let live = true;
-    if (code && !checkedIn) QRCode.toDataURL(code, { width: 240, margin: 3 })
+    QRCode.toDataURL(code, { width: 240, margin: 3 })
       .then(url => { if (live) setImage(url); })
       .catch(() => { if (live) setImage(null); });
     return () => { live = false; };
-  }, [code, checkedIn]);
+  }, [code]);
+
+  return code ? image : null;
+}
+
+export function PassportQr({ name, code }) {
+  const image = useQr(code);
+  return <section className="card personal-qr" aria-labelledby="personal-qr-title">
+    <div>
+      <h2 id="personal-qr-title">Personal Passport QR</h2>
+      <p><strong>{name}</strong></p>
+      <p>Show this to an organiser to add your profile to their event’s applicant list.</p>
+      <p><code>{code}</code></p>
+      {image && <a href={image} download={code + '.png'}>Download personal QR</a>}
+    </div>
+    {image && <img className="pass-qr" src={image} alt="Personal Passport QR" width="144" height="144" />}
+  </section>;
+}
+
+export function EventPass({ name, role, event, code, checkedIn }) {
+  const image = useQr(checkedIn ? null : code);
 
   return <section className="event-pass" aria-label="Volunteer event pass">
     <div className="toolbar"><strong>Volunteer event pass</strong><span className="pill">{checkedIn ? 'Checked in' : 'Demo pass'}</span></div>
@@ -42,7 +63,7 @@ async function codeFromImage(source, width, height) {
   return decodeQr(frame.data, frame.width, frame.height)?.data ?? '';
 }
 
-export function PassScanner({ onScan }) {
+export function PassScanner({ onScan, intake = false }) {
   const [code, setCode] = useState('');
   const [feedback, setFeedback] = useState('');
   const [camera, setCamera] = useState(false);
@@ -117,15 +138,16 @@ export function PassScanner({ onScan }) {
   }
 
   return <div className="pass-scanner">
-    <h3>Scan volunteer pass</h3>
+    <h3>{intake ? 'Scan Passport or event pass' : 'Scan volunteer pass'}</h3>
+    {intake && <p>Scan a personal QR to review an applicant, or an event pass to check in.</p>}
     <form onSubmit={event => {
       event.preventDefault();
       setFeedback(onScan(code.trim().toUpperCase()) ?? '');
     }}>
       <label htmlFor="pass-code-input">Pass code</label>
-      <div className="actions"><input id="pass-code-input" autoComplete="off" placeholder="VP-XXXXXXXX" value={code}
+      <div className="actions"><input id="pass-code-input" autoComplete="off" placeholder={intake ? 'ROO-RILEY or VP-XXXXXXXX' : 'VP-XXXXXXXX'} value={code}
         onChange={event => setCode(event.target.value)} required />
-      <button className="btn" type="submit">Verify pass &amp; check in</button></div>
+      <button className="btn" type="submit">{intake ? 'Look up code' : 'Verify pass & check in'}</button></div>
     </form>
     <div className="actions">
       <button type="button" className="btn secondary" onClick={() => setCamera(value => !value)}>{camera ? 'Stop camera' : 'Use camera'}</button>
