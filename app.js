@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { people, events, roles, statusLabels, scoreRules, tiers, awards } from './data.js';
 import { EventDrill } from './event-drill.jsx';
 import { EventPass, issueEventCode, PassScanner } from './event-pass.jsx';
+import { awardMedal, earnedMedals } from './award-medals.js';
 import { passportArcade } from './passport-arcade.js';
 import { mountShiftMissions } from './shift-missions.jsx';
 
@@ -345,8 +346,8 @@ function awardsPage() {
     <p><strong class="stat">${result.score}</strong> Passport points across all events</p>
     <div class="awards-grid">${awards.map(award => {
       const count = Math.min(award.tally(result.records), award.goal);
-      return `<article class="badge" data-earned="${count >= award.goal}"><span class="medal-icon" aria-hidden="true">${award.icon}</span><strong>${award.name}</strong><p>${award.description}</p>
-        ${pill(count >= award.goal ? 'Earned' : count + '/' + award.goal, count < award.goal)}</article>`;
+      return `<article class="badge" data-earned="${count >= award.goal}"><div class="medal-display">${awardMedal(award.id)}</div><strong>${award.name}</strong><p>${award.description}</p>
+        ${pill(count >= award.goal ? 'Earned' : 'Locked · ' + count + '/' + award.goal, count < award.goal)}</article>`;
     }).join('')}</div></section><section class="card"><h2>How to earn points</h2>
     <ul class="list"><li>+${scoreRules.completion} for a verified completed shift</li><li>+${scoreRules.punctuality} for arriving on time</li>
     <li>+${scoreRules.mentoring} for helping a newcomer</li><li>+${scoreRules.feedback} for positive organiser feedback</li></ul>
@@ -389,7 +390,7 @@ function passportPage() {
     <section class="card"><h2>Event history</h2>${historyMarkup(info.records)}</section>
     <section class="card passport-meta"><div><h2>Skills and badges</h2>
     <p>${info.skills.length ? info.skills.map(skill => pill(skill)).join(' ') : 'Skills appear after your first verified shift.'}</p>
-    <p>${info.earned.length ? info.earned.map(award => pill(award.icon + ' ' + award.name)).join(' ') : 'Your earned awards will appear here.'}</p></div>
+    ${earnedMedals(info.earned) || '<p>Your earned awards will appear here.</p>'}</div>
     ${legacyBriefingHistory(personId, info)}</section></div></div>`;
 }
 
@@ -518,7 +519,7 @@ function showShared() {
   workspace.innerHTML = `${creditCard(people[summary.person].name, score, tierFor(score))}
     <section class="card"><h2>Volunteer achievements</h2>
     <p><strong>${Number(summary.hours) || 0}</strong> volunteer hours</p>
-    <p>${roleNames.map(name => pill(name)).join(' ')}</p><p>${earned.map(award => pill(award.name)).join(' ')}</p>
+    <p>${roleNames.map(name => pill(name)).join(' ')}</p>${earnedMedals(earned)}
     <ul class="list">${summary.events.slice(0, 25).map(name => `<li>${safe(name)}</li>`).join('')}</ul>
     <p class="muted">Volunteer-shared prototype snapshot. Its contents are not independently verifiable.</p>
     <a href="${safe(location.pathname)}">Open the demo</a></section>`;

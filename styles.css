@@ -256,15 +256,64 @@ body { background: var(--sidebar); }
   .arcade-portrait { --avatar-width: 69px; }
 }
 
-.badge .medal-icon {
-  display: grid; place-items: center; width: 2.4rem; height: 2.4rem;
-  margin-bottom: .5rem; border: 2px solid var(--line); border-radius: 50%;
-  color: var(--muted); font-size: 1.25rem;
+/* Arcade medal collection. */
+.awards-grid .badge {
+  --medal-frame: #262258;
+  display: flex; flex-direction: column; align-items: flex-start;
+  border: 2px solid var(--ink); border-radius: 0;
+  box-shadow: 3px 3px 0 var(--ink);
 }
-.badge[data-earned="true"] .medal-icon {
-  border-color: var(--ink); background: var(--yellow); color: var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
+.awards-grid .badge > .pill { margin-top: auto; }
+.medal-display {
+  display: grid; place-items: center; align-self: stretch;
+  min-height: 8.75rem; margin-bottom: .65rem;
+  border: 2px solid var(--ink);
+  background: radial-gradient(#7470ad 1px, transparent 1px) 0 0 / 9px 9px, var(--medal-frame);
 }
+.badge[data-earned="false"] .medal-display { --medal-frame: #3c4057; }
+.badge[data-earned="false"] .award-medal { filter: grayscale(1); opacity: .8; }
+.award-medal {
+  --size: 6.4rem;
+  --corner-cut: polygon(25% 0, 75% 0, 75% 9%, 91% 9%, 91% 25%, 100% 25%, 100% 75%, 91% 75%, 91% 91%, 75% 91%, 75% 100%, 25% 100%, 25% 91%, 9% 91%, 9% 75%, 0 75%, 0 25%, 9% 25%, 9% 9%, 25% 9%);
+  --ribbon: #f05239; --metal: #f48a45; --rim: #ffdda4; --centre: #c35a21; --mark: #fff4d1;
+  position: relative;
+  display: grid; place-items: end center;
+  width: var(--size); height: calc(var(--size) * 1.18);
+  isolation: isolate;
+}
+.award-medal::before {
+  content: ""; position: absolute; inset: 0 25% 48%; z-index: -1;
+  clip-path: polygon(0 0, 100% 0, 85% 100%, 15% 100%);
+  background: linear-gradient(90deg, var(--ribbon) 0 40%, var(--rim) 40% 60%, var(--ribbon) 60%);
+}
+.award-medal[data-award="reliable"] { --ribbon: #2767df; --metal: #21d4cf; --rim: #b8fff0; --centre: #12686f; --mark: #e4fff6; }
+.award-medal[data-award="buddy"] { --ribbon: #a05aff; --metal: #ab7bff; --rim: #f3d9ff; --centre: #6943b0; --mark: #fff3ff; }
+.award-medal[data-award="hero"] { --ribbon: #ff4074; --metal: #ffbf38; --rim: #fff4a0; --centre: #9c4517; --mark: #fff5b1; }
+.medal-coin {
+  display: grid; place-items: center; position: relative; isolation: isolate;
+  width: 100%; aspect-ratio: 1;
+  clip-path: var(--corner-cut);
+  background: var(--rim);
+}
+.medal-coin::before, .medal-coin::after {
+  content: ""; position: absolute; z-index: -1;
+  clip-path: var(--corner-cut);
+}
+.medal-coin::before { inset: 6%; background: var(--metal); }
+.medal-coin::after { inset: 15%; background: var(--centre); }
+.medal-emblem { display: grid; grid-template: repeat(9, 1fr) / repeat(9, 1fr); width: 47%; aspect-ratio: 1; }
+.medal-emblem i { background: var(--mark); }
+.medal-emblem .blank { background: transparent; }
+.earned-medals {
+  display: flex; flex-wrap: wrap; gap: .5rem;
+  margin: .65rem 0 0; padding: 0; list-style: none;
+}
+.earned-medals li {
+  display: inline-flex; align-items: center; gap: .45rem;
+  padding: .25rem .55rem; border: 1px solid var(--line);
+  background: var(--sidebar); font-size: .82rem;
+}
+.earned-medals .award-medal { --size: 1.85rem; flex: none; }
 
 .event-discovery .event-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
