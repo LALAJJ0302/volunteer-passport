@@ -34,7 +34,7 @@ a { color: var(--accent-deep); }
 .brand strong { display: block; font-size: .9rem; letter-spacing: -.02em; }
 .brand small { display: block; margin-top: .18rem; color: var(--muted); font-size: .73rem; }
 .brand-mark, .page-icon { display: grid; place-items: center; border-radius: 10px; flex-shrink: 0; }
-.brand-mark { width: 33px; height: 33px; background: #302644; color: #fff; font-size: 1.15rem; }
+.brand-mark { width: 33px; height: 33px; object-fit: contain; background: transparent; }
 .switcher { display: grid; gap: .25rem; }
 .switcher button, .reset {
   display: flex; align-items: center; gap: .65rem; width: 100%; border: 0; border-radius: 8px;
@@ -200,7 +200,6 @@ body.shared .credit-card { margin-bottom: 1rem; }
   font-family: Roboto, system-ui, sans-serif;
 }
 body { background: var(--sidebar); }
-.brand-mark { border: 1px solid var(--ink); border-radius: 4px; background: var(--teal); color: var(--ink); }
 .page-header h1 { font-family: Oswald, Impact, sans-serif; text-transform: uppercase; letter-spacing: -.025em; }
 .switcher button, .btn, .card { border-radius: 4px; }
 .switcher button[aria-pressed="true"] { background: var(--teal); color: var(--ink); }
