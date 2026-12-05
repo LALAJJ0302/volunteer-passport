@@ -87,15 +87,12 @@ function credit(record) {
     (record.mentored ? scoreRules.mentoring : 0) + (record.feedback ? scoreRules.feedback : 0);
 }
 
-function reliability(records) {
+function reliabilityTier(records) {
   const observed = records.filter(record => record.attendanceKnown !== false && typeof record.onTime === 'boolean');
+  if (!observed.length) return 'New';
   const onTime = observed.filter(record => record.onTime).length;
-  const total = observed.length;
-  return { onTime, total, score: total ? Math.round(onTime / total * 100) : null };
-}
-
-function reliabilityLabel({ onTime, total, score }) {
-  return score === null ? 'No attendance record yet' : `${score}% on time · ${onTime}/${total} verified shifts`;
+  if (observed.length >= 3 && onTime * 3 >= observed.length * 2) return 'Consistent';
+  return 'Building a record';
 }
 
 function profile(id) {
@@ -103,7 +100,7 @@ function profile(id) {
   const score = records.reduce((total, record) => total + credit(record), 0);
   const tier = tierFor(score);
   const earned = awards.filter(award => award.tally(records) >= award.goal);
-  return { records, score, tier, earned, reliability: reliability(records), hours: records.reduce((total, record) => total + record.hours, 0),
+  return { records, score, tier, earned, reliability: reliabilityTier(records), hours: records.reduce((total, record) => total + record.hours, 0),
     skills: [...new Set(records.map(record => roles[record.role].skill))] };
 }
 
@@ -320,7 +317,7 @@ function volunteerPage() {
     <section class="card"><h2>How places are offered</h2><ol class="list">
     <li>An experienced volunteer leads check-in.</li><li>One check-in place is reserved for a newcomer.</li>
     <li>Eligible applicants are offered each shift in waiting-time order.</li>
-    <li>Reliability shows verified on-time attendance. First-timers start with “No attendance record yet” and can apply for open shifts.</li></ol></section></div>
+    <li>Reliability starts at New. First-time volunteers can apply for the reserved spot and open shifts.</li></ol></section></div>
     <div class="actions">${button('view', 'Try Doors Open', 'mission', true)}</div>${eventDiscovery()}`;
 }
 
@@ -373,9 +370,16 @@ function passportPage() {
     <p class="muted">Create a snapshot of your completed roles, points and badges.</p>
     ${button('share', 'Create shareable Passport link', '', true)}<div id="share-output"></div></section>
     </div><div class="stack">
-    <section class="card"><h2>Reliability score</h2>
-    <p><strong>${safe(reliabilityLabel(info.reliability))}</strong></p>
-    <p class="muted">On-time arrivals divided by completed shifts with verified attendance. Released shifts and unaccepted offers are excluded.</p></section>
+    <section class="card"><h2>Reliability tier</h2>
+    <p>${pill(info.reliability)}</p>
+    <details><summary>How tiers work</summary>
+      <ul class="list">
+        <li><strong>New</strong> · Your first verified attendance is still ahead.</li>
+        <li><strong>Building a record</strong> · You have started recording attendance.</li>
+        <li><strong>Consistent</strong> · At least three completed shifts with verified attendance, and on time for at least two out of every three overall.</li>
+      </ul>
+      <p class="muted">Released shifts and unaccepted offers are excluded. Offers follow role eligibility and waiting time.</p>
+    </details></section>
     <section class="card"><h2>Briefing game</h2>
     ${state.missionStamps?.[personId]?.rehearsal
       ? `<p><strong>Doors Open complete</strong> · ${state.missionStamps[personId].rehearsal.seconds}s · ${state.missionStamps[personId].rehearsal.mistakes} retries</p>`
@@ -453,7 +457,7 @@ function organiserPage() {
     const entry = shiftFor(id);
     const status = entry ? statusLabels[entry[1].status] : roster().cancelled.includes(id) ? 'Released' : 'Waiting';
     return `<div class="row"><div><strong>${people[id].name}</strong><small>${info.records.length ? 'Returning' : 'Newcomer'} · ${people[id].daysWaiting} days waiting</small>
-      <small>${safe(reliabilityLabel(info.reliability))}</small>
+      <small>Reliability · ${safe(info.reliability)}</small>
       ${info.skills.length ? `<small>${safe(info.skills.join(' · '))}</small>` : ''}</div>${pill(status, status === 'Waiting')}</div>`;
   }).join('');
   return `<div class="columns"><section class="card"><div class="toolbar"><h2>Live shift coverage</h2>${pill('Check-in ' + count + '/2 confirmed', count < 2)}</div>
@@ -461,7 +465,7 @@ function organiserPage() {
     ${Object.keys(roles).some(role => !roster().assigned[role] && candidates(role).length) ? button('initial-offers', 'Send suggested offers') : ''}
     ${shiftRows}${assignments().some(([, shift]) => shift.passCode) ? '<div data-widget="scan"></div>' : ''}</section><div class="stack"><section class="card"><h2>Applicants by waiting time</h2>
     <p class="muted">The lead requires experience, one check-in spot is reserved for newcomers, and floor support is open to everyone. Suggested offers use waiting time among eligible applicants.</p>
-    <p class="muted">Reliability reflects verified on-time arrivals. The fraction shows how much attendance history each score is based on.</p>
+    <p class="muted">Reliability tiers summarise verified attendance. Everyone can receive an offer for a role they qualify for.</p>
     ${applicantRows}</section></div></div>`;
 }
 
