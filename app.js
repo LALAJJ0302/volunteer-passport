@@ -543,6 +543,7 @@ function organiserPage() {
       actions = `<form class="actions inline-form" data-offer="${id}"><select name="applicant" aria-label="Eligible applicant for ${role.title}">${options(choices)}</select>
         <button class="btn secondary" type="submit">Offer shift</button></form>`;
     }
+    if (!shift && !remaining.length) actions = '<p class="muted">No available applicant has chosen this role and meets its requirements.</p>';
     if (shift?.status === 'lateReply') {
       actions = `<div class="actions">
         ${shift.organiserWaiting ? pill('Waiting for arrival', true) : button('wait-for-late', 'Wait for volunteer', id, true)}
@@ -558,8 +559,12 @@ function organiserPage() {
     const info = profile(id);
     const entry = shiftFor(id);
     const status = entry ? statusLabels[entry[1].status] : roster().cancelled.includes(id) ? 'Released' : 'Waiting';
-    return `<div class="row"><div><strong>${people[id].name}</strong><small>${info.records.length ? 'Returning' : 'Newcomer'} · ${waitingLabel(id)}</small>
-      <small>Role choices · ${safe(selectedRoles(id).map(role => roles[role].title).join(', '))}</small>
+    const qualified = Object.entries(roles).filter(([role]) => eligible(id, role)).map(([, role]) => role.title);
+    const preferences = roster().roleApplications?.[id]?.roles;
+    const choices = preferences ? preferences.map(role => roles[role].title).join(', ') : 'Open to all eligible roles (demo default)';
+    return `<div class="row"><div><strong>${safe(people[id].name)}</strong><small>${info.records.length ? 'Returning' : 'Newcomer'} · ${waitingLabel(id)}</small>
+      <small><strong>Eligible for</strong> · ${safe(qualified.join(', '))}</small>
+      <small><strong>Role choices</strong> · ${safe(choices)}</small>
       <small>Reliability · ${safe(info.reliability)}</small>
       ${info.skills.length ? `<small>${safe(info.skills.join(' · '))}</small>` : ''}</div>${pill(status, status === 'Waiting')}</div>`;
   }).join('');
@@ -570,7 +575,7 @@ function organiserPage() {
     <section class="card"><div data-widget="scan"></div><div id="passport-scan-preview" class="passport-scan-preview"></div></section>
     <section class="card"><h2>Applicants by waiting time</h2>
     <p class="muted">The lead requires experience, one check-in spot is reserved for newcomers, and floor support is open to everyone. Suggested offers use waiting time among eligible applicants who chose that role.</p>
-    <p class="muted">Reliability tiers summarise verified attendance. Everyone can receive an offer for a role they qualify for.</p>
+    <p class="muted">The applicant list shows every application, including roles the volunteer qualifies for but did not choose. Shift dropdowns show only applicants who qualify, chose that role, and are available.</p>
     ${applicantRows}</section></div></div>`;
 }
 
