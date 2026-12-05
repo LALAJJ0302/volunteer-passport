@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 
+export const personalCodePrefix = 'VP-ID-';
+
 export function issueEventCode() {
   return 'VP-' + crypto.randomUUID().slice(0, 8).toUpperCase();
 }
@@ -145,7 +147,7 @@ export function PassScanner({ onScan, intake = false }) {
       setFeedback(onScan(code.trim().toUpperCase()) ?? '');
     }}>
       <label htmlFor="pass-code-input">Pass code</label>
-      <div className="actions"><input id="pass-code-input" autoComplete="off" placeholder={intake ? 'ROO-RILEY or VP-XXXXXXXX' : 'VP-XXXXXXXX'} value={code}
+      <div className="actions"><input id="pass-code-input" autoComplete="off" placeholder={intake ? personalCodePrefix + 'RILEY or VP-XXXXXXXX' : 'VP-XXXXXXXX'} value={code}
         onChange={event => setCode(event.target.value)} required />
       <button className="btn" type="submit">{intake ? 'Look up code' : 'Verify pass & check in'}</button></div>
     </form>

@@ -159,7 +159,7 @@ function VolunteerPanel({ state, dispatch }) {
       </section>
       <p><strong>✦ Hacks of Kindness stamp</strong> · {event.hours} verified hours</p>
       <button className="btn" data-action="profile-pick"
-        data-value={Object.keys(people).find(id => people[id].name === buddy)}>View Roo Passport</button>
+        data-value={Object.keys(people).find(id => people[id].name === buddy)}>View Volunteer Passport</button>
     </>;
   } else {
     content = <>

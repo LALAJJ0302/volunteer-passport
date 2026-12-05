@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { people, events, roles, statusLabels, scoreRules, tiers, awards } from './data.js';
 import { EventDrill } from './event-drill.jsx';
-import { EventPass, issueEventCode, PassportQr, PassScanner } from './event-pass.jsx';
+import { EventPass, issueEventCode, PassportQr, PassScanner, personalCodePrefix } from './event-pass.jsx';
 import { awardMedal, earnedMedals } from './award-medals.js';
 import { passportArcade } from './passport-arcade.js';
 import { mountShiftMissions } from './shift-missions.jsx';
@@ -239,8 +239,9 @@ function scanWorkspacePass(code) {
   pendingApplicant = null;
   const preview = workspace.querySelector('#passport-scan-preview');
   if (preview) preview.replaceChildren();
-  if (code.startsWith('ROO-')) {
-    const id = code.slice(4).toLowerCase();
+  const personalCode = new RegExp('^(?:' + personalCodePrefix + '|ROO-)(.*)$').exec(code);
+  if (personalCode) {
+    const id = personalCode[1].toLowerCase();
     if (!preview || !Object.hasOwn(people, id)) return 'No volunteer profile matches that Passport code.';
     if (roster().applicants.includes(id)) return people[id].name + ' is already on this event’s applicant list.';
     pendingApplicant = id;
@@ -287,7 +288,7 @@ function mountWorkspaceWidgetAt(container) {
     element = createElement(EventPass, { name: people[personId].name, role: roles[role].title, event: event(),
       code: shift.passCode, checkedIn: ['arrived', 'completed'].includes(shift.status) });
   } else if (widget === 'personal-qr') {
-    element = createElement(PassportQr, { name: people[personId].name, code: 'ROO-' + personId.toUpperCase() });
+    element = createElement(PassportQr, { name: people[personId].name, code: personalCodePrefix + personId.toUpperCase() });
   } else if (widget === 'scan') {
     element = createElement(PassScanner, { onScan: scanWorkspacePass, intake: true });
   }
@@ -371,7 +372,7 @@ function awardsPage() {
     <ul class="list"><li>+${scoreRules.completion} for a verified completed shift</li><li>+${scoreRules.punctuality} for arriving on time</li>
     <li>+${scoreRules.mentoring} for helping a newcomer</li><li>+${scoreRules.feedback} for positive organiser feedback</li></ul>
     <p>${tiers.map(item => pill(item.name + ' · ' + item.threshold)).join(' ')}</p>
-    <p class="muted">Points are awarded once after organiser verification. Cancellations and missed shifts do not deduct points. These demo points are separate from MLAI’s existing Roo points.</p></section></div>`;
+    <p class="muted">Points are awarded once after organiser verification. Cancellations and missed shifts do not deduct points. These demo points are separate from MLAI’s existing points programme.</p></section></div>`;
 }
 
 function passportPage() {

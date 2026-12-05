@@ -200,7 +200,7 @@ body.shared .credit-card { margin-bottom: 1rem; }
   font-family: Roboto, system-ui, sans-serif;
 }
 body { background: var(--sidebar); }
-.brand-mark { object-fit: contain; background: transparent; }
+.brand-mark { border: 1px solid var(--ink); border-radius: 4px; background: var(--teal); color: var(--ink); }
 .page-header h1 { font-family: Oswald, Impact, sans-serif; text-transform: uppercase; letter-spacing: -.025em; }
 .switcher button, .btn, .card { border-radius: 4px; }
 .switcher button[aria-pressed="true"] { background: var(--teal); color: var(--ink); }
